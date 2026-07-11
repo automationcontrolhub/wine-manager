@@ -2,7 +2,7 @@ import React from 'react';
 import { BrowserRouter, Routes, Route, NavLink, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import {
-  LayoutDashboard, Warehouse, Package, Settings, GlassWater,
+  LayoutDashboard, Warehouse, Package, Settings,
   ChevronLeft, ChevronRight, ShoppingCart, BarChart3,
 } from 'lucide-react';
 import { ConfirmProvider } from './components/ConfirmDialog';
@@ -29,7 +29,7 @@ function Sidebar({ collapsed, setCollapsed }) {
       
       {/* Logo */}
       <div className="flex items-center gap-3 px-5 h-16 border-b border-bark-800/50">
-        <GlassWater className="w-7 h-7 text-wine-400 shrink-0" />
+        <img src="/logo1.png" alt="Logo" className="w-8 h-8 shrink-0 rounded" />
         {!collapsed && (
           <span className="font-display text-lg font-bold text-white tracking-tight">
             VinoManager
