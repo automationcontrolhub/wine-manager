@@ -32,7 +32,7 @@ function Sidebar({ collapsed, setCollapsed }) {
         <img src="/logo1.png" alt="Logo" className="w-8 h-8 shrink-0 rounded" />
         {!collapsed && (
           <span className="font-display text-lg font-bold text-white tracking-tight">
-            VinoManager
+            Vino Neri
           </span>
         )}
       </div>

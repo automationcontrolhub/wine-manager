@@ -21,7 +21,12 @@ import sys
 
 # ─── Configurazione ──────────────────────────────────────────────────────────
 
-PROJECT_DIR = Path(__file__).resolve().parent
+# Se eseguito come .exe, usa la cartella da cui è stato lanciato
+# Se eseguito come .py, usa la cartella del file
+if getattr(sys, 'frozen', False):
+    PROJECT_DIR = Path(os.getcwd())
+else:
+    PROJECT_DIR = Path(__file__).resolve().parent
 COMPOSE_CMD = [
     "docker", "compose",
     "-f", "docker-compose.prod.yml",
@@ -308,12 +313,19 @@ class VinoManagerHMI:
                 entrypoint.write_bytes(fixed)
                 self._log("Fix automatico CRLF → LF su entrypoint.sh", "info")
 
+        # Step 1: ferma e rimuovi container
+        self._run_cmd(
+            [*COMPOSE_CMD, "down"],
+            "Stop container (down)",
+        )
+
+        # Step 2: rebuild e avvia
         success = self._run_cmd(
             [*COMPOSE_CMD, "up", "-d", "--build"],
             "Rebuild & avvio container",
         )
         if success:
-            self.root.after(3000, self._refresh_status)
+            self.root.after(5000, self._refresh_status)
 
     def _action_tailscale(self):
         self._run_in_thread(self._do_tailscale)

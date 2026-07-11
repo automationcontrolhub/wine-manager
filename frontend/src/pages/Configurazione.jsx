@@ -592,7 +592,18 @@ function ClienteForm({ form, setForm, editingId, onSubmit, onCancel }) {
 function labelSingolare(sez) {
   if (!sez) return '';
   if (sez.singolare) return sez.singolare;
-  return sez.label.toLowerCase().replace(/i$/, 'o').replace(/e$/, 'a');
+
+  const eccezioni = {
+    cartoni: 'cartone'
+  };
+
+  const label = sez.label.toLowerCase();
+
+  if (eccezioni[label]) return eccezioni[label];
+
+  return label
+    .replace(/i$/, 'o')
+    .replace(/e$/, 'a');
 }
 
 function TabButton({ sez, active, count, onClick }) {

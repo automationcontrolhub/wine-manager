@@ -55,9 +55,19 @@ USE_X_FORWARDED_HOST = True
 # CSRF_COOKIE_SECURE = True
 # SECURE_HSTS_SECONDS = 31536000
 
+# ─── REST Framework (disabilita CSRF su API in single-user) ───────────────
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': [],
+    'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.AllowAny'],
+    'DEFAULT_FILTER_BACKENDS': ['django_filters.rest_framework.DjangoFilterBackend'],
+    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
+    'PAGE_SIZE': 50,
+}
+
 # ─── CORS ─────────────────────────────────────────────────────────────────
 # In produzione non usiamo CORS_ALLOW_ALL_ORIGINS.
 # Il frontend viene servito dallo stesso dominio via Nginx.
+
 CORS_ALLOW_ALL_ORIGINS = False
 _cors_raw = os.environ.get('CSRF_TRUSTED_ORIGINS', '')
 CORS_ALLOWED_ORIGINS = [o.strip() for o in _cors_raw.split(',') if o.strip()]

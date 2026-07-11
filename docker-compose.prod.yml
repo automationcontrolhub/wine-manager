@@ -51,6 +51,7 @@ services:
       DATABASE_URL:           postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       ALLOWED_HOSTS:          ${ALLOWED_HOSTS}
       DJANGO_LOG_LEVEL:       ${DJANGO_LOG_LEVEL:-WARNING}
+      CSRF_TRUSTED_ORIGINS:   ${CSRF_TRUSTED_ORIGINS:-http://localhost:8080}
     volumes:
       - static_files:/app/staticfiles   # condiviso con nginx
     depends_on:
@@ -77,8 +78,8 @@ services:
     image: nginx:1.27-alpine
     restart: unless-stopped
     ports:
-      - "8080:80"
-      - "8443:443"
+      - "8090:80"
+      - "8444:443"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - static_files:/vol/static:ro                          # static Django
