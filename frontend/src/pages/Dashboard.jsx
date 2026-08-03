@@ -129,8 +129,10 @@ export default function Dashboard() {
                   {bottiglie.dettaglio_complete.map((r, i) => (
                     <tr key={`c-${r.tipologia_vino__id}-${r.ha_capsula}-${i}`}
                       className="border-b border-bark-50 hover:bg-bark-50/50">
-                      <td className="table-cell text-bark-600 text-sm">{r.tipologia_vino__famiglia__nome}</td>
-                      <td className="table-cell font-semibold">{r.tipologia_vino__nome}</td>
+                      <td className="table-cell text-bark-600 text-sm">{r.tipologia_vino__silos__famiglia__nome}</td>
+                      <td className="table-cell font-semibold">
+                        {r.tipologia_vino__silos__nome} ({r.tipologia_vino__tipo_bottiglia__nome})
+                      </td>
                       <td className="table-cell">
                         {r.ha_capsula ? (
                           <span className="badge-olive text-xs">Sì</span>
@@ -174,8 +176,10 @@ export default function Dashboard() {
                   {bottiglie.dettaglio_senza_etichetta.map((r, i) => (
                     <tr key={`s-${r.tipologia_vino__id}-${r.ha_capsula}-${i}`}
                       className="border-b border-bark-50 hover:bg-bark-50/50">
-                      <td className="table-cell text-bark-600 text-sm">{r.tipologia_vino__famiglia__nome}</td>
-                      <td className="table-cell font-semibold">{r.tipologia_vino__nome}</td>
+                      <td className="table-cell text-bark-600 text-sm">{r.tipologia_vino__silos__famiglia__nome}</td>
+                      <td className="table-cell font-semibold">
+                        {r.tipologia_vino__silos__nome} ({r.tipologia_vino__tipo_bottiglia__nome})
+                      </td>
                       <td className="table-cell">
                         {r.ha_capsula ? (
                           <span className="badge-olive text-xs">Sì</span>

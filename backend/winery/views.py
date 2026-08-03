@@ -8,7 +8,7 @@ from rest_framework.response import Response
 
 from .models import (
     TipoCartone, TipoTappo, TipoBottiglia, TipoEtichetta,
-    TipoCapsula, TipoCestello, TipoGadget, FamigliaVino, TipologiaVino,
+    TipoCapsula, TipoCestello, TipoGadget, FamigliaVino, Silos, TipologiaVino,
     LottoBottiglie, MovimentoMagazzino, OperazioneImbottigliamento,
     Cliente, Agente, Ordine, RigaOrdineBottiglia, RigaOrdineGadget,
     Paese, Regione, Provincia, Citta,
@@ -17,7 +17,7 @@ from .serializers import (
     TipoCartoneSerializer, TipoTappoSerializer, TipoBottigliaSerializer,
     TipoEtichettaSerializer, TipoCapsulaSerializer, TipoCestelloSerializer,
     TipoGadgetSerializer,
-    FamigliaVinoSerializer, TipologiaVinoSerializer,
+    FamigliaVinoSerializer, SilosSerializer, TipologiaVinoSerializer,
     LottoBottiglieSerializer, MovimentoMagazzinoSerializer,
     OperazioneImbottigliamentoSerializer,
     CreaBottiglieSenzaEtichettaSerializer, CreaBottiglieConEtichettaSerializer,
@@ -81,9 +81,15 @@ class FamigliaVinoViewSet(viewsets.ModelViewSet):
     pagination_class = None
 
 
+class SilosViewSet(viewsets.ModelViewSet):
+    queryset = Silos.objects.select_related('famiglia').all()
+    serializer_class = SilosSerializer
+    pagination_class = None
+
+
 class TipologiaVinoViewSet(viewsets.ModelViewSet):
     queryset = TipologiaVino.objects.select_related(
-        'famiglia', 'tipo_cartone', 'tipo_tappo', 'tipo_bottiglia',
+        'silos', 'silos__famiglia', 'tipo_cartone', 'tipo_tappo', 'tipo_bottiglia',
         'tipo_etichetta', 'tipo_capsula', 'tipo_cestello'
     ).all()
     serializer_class = TipologiaVinoSerializer
@@ -94,7 +100,7 @@ class TipologiaVinoViewSet(viewsets.ModelViewSet):
 
 class LottoBottiglieViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = LottoBottiglie.objects.select_related(
-        'tipologia_vino', 'tipologia_vino__famiglia'
+        'tipologia_vino', 'tipologia_vino__silos', 'tipologia_vino__silos__famiglia'
     ).all()
     serializer_class = LottoBottiglieSerializer
     pagination_class = None
@@ -111,7 +117,7 @@ class MovimentoMagazzinoViewSet(viewsets.ReadOnlyModelViewSet):
 
 @api_view(['POST'])
 def aggiunta_vino(request):
-    """Aggiunge litri di vino a un silos di una tipologia esistente."""
+    """Aggiunge litri di vino a un silos esistente."""
     ser = AggiuntaVinoSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
 
@@ -119,25 +125,25 @@ def aggiunta_vino(request):
 
     with transaction.atomic():
         try:
-            tipologia = TipologiaVino.objects.select_for_update().get(
-                id=ser.validated_data['tipologia_vino_id']
+            silos = Silos.objects.select_for_update().get(
+                id=ser.validated_data['silos_id']
             )
-        except TipologiaVino.DoesNotExist:
-            return Response({'error': 'Tipologia non trovata'}, status=404)
+        except Silos.DoesNotExist:
+            return Response({'error': 'Silos non trovato'}, status=404)
 
-        tipologia.quantita_litri += litri
-        tipologia.save(update_fields=['quantita_litri'])
+        silos.quantita_litri += litri
+        silos.save(update_fields=['quantita_litri'])
 
         MovimentoMagazzino.objects.create(
             tipo=MovimentoMagazzino.TipoMovimento.AGGIUNTA_VINO,
             categoria=MovimentoMagazzino.Categoria.VINO,
             quantita=litri,
-            descrizione=f"Aggiunta {litri}L a {tipologia}",
-            riferimento_id=tipologia.id,
-            riferimento_tipo='TipologiaVino',
+            descrizione=f"Aggiunta {litri}L a {silos}",
+            riferimento_id=silos.id,
+            riferimento_tipo='Silos',
         )
 
-    return Response({'ok': True, 'nuova_quantita_litri': str(tipologia.quantita_litri)})
+    return Response({'ok': True, 'nuova_quantita_litri': str(silos.quantita_litri)})
 
 
 # ─── Carico magazzino ─────────────────────────────────────────────────────
@@ -191,15 +197,15 @@ def carico_magazzino(request):
 def _verifica_materiali(tipologia, quantita, con_etichetta=True, con_capsula=True):
     """Verifica disponibilità materiali e ritorna errori se non sufficienti."""
     errori = []
-    is_spumante = tipologia.famiglia.is_spumante
+    is_spumante = tipologia.silos.famiglia.is_spumante
     capacita_bottiglia = tipologia.tipo_bottiglia.capacita_litri
     litri_necessari = Decimal(str(quantita)) * capacita_bottiglia
 
     # Vino nel silos
-    if tipologia.quantita_litri < litri_necessari:
+    if tipologia.silos.quantita_litri < litri_necessari:
         errori.append(
             f"Vino insufficiente: servono {litri_necessari}L, "
-            f"disponibili {tipologia.quantita_litri}L"
+            f"disponibili {tipologia.silos.quantita_litri}L"
         )
 
     # Bottiglie
@@ -254,15 +260,15 @@ def _verifica_materiali(tipologia, quantita, con_etichetta=True, con_capsula=Tru
 
 def _scala_materiali(tipologia, quantita, con_etichetta=True, con_capsula=True):
     """Scala i materiali dal magazzino e crea movimenti."""
-    is_spumante = tipologia.famiglia.is_spumante
+    is_spumante = tipologia.silos.famiglia.is_spumante
     capacita_bottiglia = tipologia.tipo_bottiglia.capacita_litri
     litri_necessari = Decimal(str(quantita)) * capacita_bottiglia
     cap = tipologia.tipo_cartone.capacita_bottiglie
     cartoni_necessari = -(-quantita // cap)
 
     # Scala vino
-    tipologia.quantita_litri -= litri_necessari
-    tipologia.save(update_fields=['quantita_litri'])
+    tipologia.silos.quantita_litri -= litri_necessari
+    tipologia.silos.save(update_fields=['quantita_litri'])
     MovimentoMagazzino.objects.create(
         tipo=MovimentoMagazzino.TipoMovimento.SCARICO,
         categoria=MovimentoMagazzino.Categoria.VINO,
@@ -350,11 +356,14 @@ def crea_bottiglie_senza_etichetta(request):
     with transaction.atomic():
         try:
             tipologia = TipologiaVino.objects.select_related(
-                'famiglia', 'tipo_cartone', 'tipo_tappo', 'tipo_bottiglia',
+                'silos', 'silos__famiglia', 'tipo_cartone', 'tipo_tappo', 'tipo_bottiglia',
                 'tipo_etichetta', 'tipo_capsula', 'tipo_cestello'
             ).select_for_update(of=('self',)).get(id=d['tipologia_vino_id'])
         except TipologiaVino.DoesNotExist:
             return Response({'error': 'Tipologia non trovata'}, status=404)
+
+        # Lock esplicito sul silos condiviso (più tipologie possono attingervi)
+        tipologia.silos = Silos.objects.select_for_update().get(id=tipologia.silos_id)
 
         # Verifica materiali (senza etichetta) – dentro la transazione con lock
         errori = _verifica_materiali(tipologia, quantita, con_etichetta=False, con_capsula=con_capsula)
@@ -411,11 +420,14 @@ def crea_bottiglie_con_etichetta(request):
     with transaction.atomic():
         try:
             tipologia = TipologiaVino.objects.select_related(
-                'famiglia', 'tipo_cartone', 'tipo_tappo', 'tipo_bottiglia',
+                'silos', 'silos__famiglia', 'tipo_cartone', 'tipo_tappo', 'tipo_bottiglia',
                 'tipo_etichetta', 'tipo_capsula', 'tipo_cestello'
             ).select_for_update(of=('self',)).get(id=d['tipologia_vino_id'])
         except TipologiaVino.DoesNotExist:
             return Response({'error': 'Tipologia non trovata'}, status=404)
+
+        # Lock esplicito sul silos condiviso (più tipologie possono attingervi)
+        tipologia.silos = Silos.objects.select_for_update().get(id=tipologia.silos_id)
 
         # Verifica materiali – dentro la transazione con lock
         errori = _verifica_materiali(tipologia, quantita, con_etichetta=True, con_capsula=con_capsula)
@@ -494,7 +506,7 @@ def associa_etichetta(request):
         locked = {
             t.id: t
             for t in TipologiaVino.objects.select_related(
-                'famiglia', 'tipo_cartone', 'tipo_tappo', 'tipo_bottiglia',
+                'silos', 'silos__famiglia', 'tipo_cartone', 'tipo_tappo', 'tipo_bottiglia',
                 'tipo_etichetta', 'tipo_capsula', 'tipo_cestello'
             ).select_for_update(of=('self',)).filter(id__in=ids_sorted).order_by('id')
         }
@@ -640,7 +652,7 @@ def dashboard(request):
 
     # Silos vino
     silos = list(
-        TipologiaVino.objects.select_related('famiglia')
+        Silos.objects.select_related('famiglia')
         .values('id', 'nome', 'famiglia__nome', 'quantita_litri')
     )
 
@@ -660,13 +672,14 @@ def dashboard(request):
         .filter(stato=LottoBottiglie.Stato.COMPLETA)
         .values(
             'tipologia_vino__id',
-            'tipologia_vino__nome',
-            'tipologia_vino__famiglia__nome',
-            'tipologia_vino__famiglia__is_spumante',
+            'tipologia_vino__silos__nome',
+            'tipologia_vino__tipo_bottiglia__nome',
+            'tipologia_vino__silos__famiglia__nome',
+            'tipologia_vino__silos__famiglia__is_spumante',
             'ha_capsula',
         )
         .annotate(totale=Sum('quantita'))
-        .order_by('tipologia_vino__famiglia__nome', 'tipologia_vino__nome')
+        .order_by('tipologia_vino__silos__famiglia__nome', 'tipologia_vino__silos__nome')
     )
 
     dettaglio_senza_etichetta = list(
@@ -674,13 +687,14 @@ def dashboard(request):
         .filter(stato=LottoBottiglie.Stato.SENZA_ETICHETTA)
         .values(
             'tipologia_vino__id',
-            'tipologia_vino__nome',
-            'tipologia_vino__famiglia__nome',
-            'tipologia_vino__famiglia__is_spumante',
+            'tipologia_vino__silos__nome',
+            'tipologia_vino__tipo_bottiglia__nome',
+            'tipologia_vino__silos__famiglia__nome',
+            'tipologia_vino__silos__famiglia__is_spumante',
             'ha_capsula',
         )
         .annotate(totale=Sum('quantita'))
-        .order_by('tipologia_vino__famiglia__nome', 'tipologia_vino__nome')
+        .order_by('tipologia_vino__silos__famiglia__nome', 'tipologia_vino__silos__nome')
     )
 
     # Ultimi movimenti
@@ -712,12 +726,13 @@ def bottiglie_senza_etichetta(request):
         .filter(stato=LottoBottiglie.Stato.SENZA_ETICHETTA, ha_etichetta=False)
         .values(
             'tipologia_vino__id',
-            'tipologia_vino__nome',
-            'tipologia_vino__famiglia__nome',
+            'tipologia_vino__silos__nome',
+            'tipologia_vino__tipo_bottiglia__nome',
+            'tipologia_vino__silos__famiglia__nome',
             'ha_capsula',
         )
         .annotate(totale=Sum('quantita'))
-        .order_by('tipologia_vino__famiglia__nome', 'tipologia_vino__nome')
+        .order_by('tipologia_vino__silos__famiglia__nome', 'tipologia_vino__silos__nome')
     )
     return Response(list(lotti))
 
@@ -726,8 +741,9 @@ def bottiglie_senza_etichetta(request):
 
 class OperazioneImbottigliamentoViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = OperazioneImbottigliamento.objects.select_related(
-        'tipologia_vino', 'tipologia_vino__famiglia',
-        'tipologia_vino_destinazione', 'tipologia_vino_destinazione__famiglia',
+        'tipologia_vino', 'tipologia_vino__silos', 'tipologia_vino__silos__famiglia',
+        'tipologia_vino_destinazione', 'tipologia_vino_destinazione__silos',
+        'tipologia_vino_destinazione__silos__famiglia',
     ).all()
     serializer_class = OperazioneImbottigliamentoSerializer
     pagination_class = None
@@ -748,11 +764,12 @@ def annulla_operazione(request, pk):
     """
     try:
         op = OperazioneImbottigliamento.objects.select_related(
-            'tipologia_vino', 'tipologia_vino__famiglia',
+            'tipologia_vino', 'tipologia_vino__silos', 'tipologia_vino__silos__famiglia',
             'tipologia_vino__tipo_cartone', 'tipologia_vino__tipo_tappo',
             'tipologia_vino__tipo_bottiglia', 'tipologia_vino__tipo_etichetta',
             'tipologia_vino__tipo_capsula', 'tipologia_vino__tipo_cestello',
-            'tipologia_vino_destinazione', 'tipologia_vino_destinazione__famiglia',
+            'tipologia_vino_destinazione', 'tipologia_vino_destinazione__silos',
+            'tipologia_vino_destinazione__silos__famiglia',
             'tipologia_vino_destinazione__tipo_etichetta',
             'tipologia_vino_destinazione__tipo_capsula',
         ).get(pk=pk)
@@ -989,7 +1006,7 @@ def _annulla_associa_etichetta(op):
 
 def _ripristina_materiali(tipologia, quantita, con_etichetta=True, con_capsula=True, cartoni_override=None):
     """Rimette materiali in magazzino e vino nel silos (inverso di _scala_materiali)."""
-    is_spumante = tipologia.famiglia.is_spumante
+    is_spumante = tipologia.silos.famiglia.is_spumante
     capacita_bottiglia = tipologia.tipo_bottiglia.capacita_litri
     litri = Decimal(str(quantita)) * capacita_bottiglia
     cap = tipologia.tipo_cartone.capacita_bottiglie
@@ -997,8 +1014,8 @@ def _ripristina_materiali(tipologia, quantita, con_etichetta=True, con_capsula=T
     cartoni = cartoni_override if cartoni_override is not None else -(-quantita // cap)
 
     # Ripristina vino
-    tipologia.quantita_litri += litri
-    tipologia.save(update_fields=['quantita_litri'])
+    tipologia.silos.quantita_litri += litri
+    tipologia.silos.save(update_fields=['quantita_litri'])
     MovimentoMagazzino.objects.create(
         tipo=MovimentoMagazzino.TipoMovimento.ANNULLAMENTO,
         categoria=MovimentoMagazzino.Categoria.VINO,
@@ -1145,20 +1162,20 @@ def rettifica_silos(request):
 
     with transaction.atomic():
         try:
-            tipologia = TipologiaVino.objects.select_for_update().get(
-                id=d['tipologia_vino_id']
+            silos = Silos.objects.select_for_update().get(
+                id=d['silos_id']
             )
-        except TipologiaVino.DoesNotExist:
-            return Response({'error': 'Tipologia non trovata'}, status=404)
+        except Silos.DoesNotExist:
+            return Response({'error': 'Silos non trovato'}, status=404)
 
-        vecchia_quantita = tipologia.quantita_litri
+        vecchia_quantita = silos.quantita_litri
         delta = nuova_quantita_litri - vecchia_quantita
 
         if delta == 0:
-            return Response({'ok': True, 'nuova_quantita_litri': str(tipologia.quantita_litri), 'delta': '0'})
+            return Response({'ok': True, 'nuova_quantita_litri': str(silos.quantita_litri), 'delta': '0'})
 
-        tipologia.quantita_litri = nuova_quantita_litri
-        tipologia.save(update_fields=['quantita_litri'])
+        silos.quantita_litri = nuova_quantita_litri
+        silos.save(update_fields=['quantita_litri'])
 
         tipo_mov = (
             MovimentoMagazzino.TipoMovimento.AGGIUNTA_VINO
@@ -1169,12 +1186,12 @@ def rettifica_silos(request):
             tipo=tipo_mov,
             categoria=MovimentoMagazzino.Categoria.VINO,
             quantita=abs(delta),
-            descrizione=f"Rettifica manuale silos {tipologia}: {vecchia_quantita}L → {nuova_quantita_litri}L",
-            riferimento_id=tipologia.id,
-            riferimento_tipo='TipologiaVino',
+            descrizione=f"Rettifica manuale silos {silos}: {vecchia_quantita}L → {nuova_quantita_litri}L",
+            riferimento_id=silos.id,
+            riferimento_tipo='Silos',
         )
 
-    return Response({'ok': True, 'nuova_quantita_litri': str(tipologia.quantita_litri), 'delta': str(delta)})
+    return Response({'ok': True, 'nuova_quantita_litri': str(silos.quantita_litri), 'delta': str(delta)})
 
 
 # ─── Clienti / Agenti ViewSets ────────────────────────────────────────────
@@ -1204,22 +1221,23 @@ def bottiglie_disponibili(request):
         LottoBottiglie.objects
         .values(
             'tipologia_vino__id',
-            'tipologia_vino__nome',
-            'tipologia_vino__famiglia__nome',
+            'tipologia_vino__silos__nome',
+            'tipologia_vino__tipo_bottiglia__nome',
+            'tipologia_vino__silos__famiglia__nome',
             'ha_etichetta',
             'ha_capsula',
         )
         .annotate(quantita_totale=Sum('quantita'))
         .order_by(
-            'tipologia_vino__famiglia__nome', 'tipologia_vino__nome',
+            'tipologia_vino__silos__famiglia__nome', 'tipologia_vino__silos__nome',
             '-ha_etichetta', '-ha_capsula',
         )
     )
     risultato = [
         {
             'tipologia_vino_id': l['tipologia_vino__id'],
-            'tipologia_vino_nome': l['tipologia_vino__nome'],
-            'famiglia_nome': l['tipologia_vino__famiglia__nome'],
+            'tipologia_vino_nome': f"{l['tipologia_vino__silos__nome']} ({l['tipologia_vino__tipo_bottiglia__nome']})",
+            'famiglia_nome': l['tipologia_vino__silos__famiglia__nome'],
             'ha_etichetta': l['ha_etichetta'],
             'ha_capsula': l['ha_capsula'],
             'quantita_totale': l['quantita_totale'] or 0,
@@ -1472,7 +1490,7 @@ class OrdineViewSet(viewsets.ModelViewSet):
     - POST /api/ordini/{id}/ripristina/: riporta CONFERMATO un ordine ANNULLATO (riscalando).
     """
     queryset = Ordine.objects.select_related('cliente', 'agente').prefetch_related(
-        'righe_bottiglie__tipologia_vino__famiglia',
+        'righe_bottiglie__tipologia_vino__silos__famiglia',
         'righe_gadget__tipo_gadget',
     ).all()
     serializer_class = OrdineSerializer

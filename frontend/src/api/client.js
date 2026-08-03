@@ -27,6 +27,7 @@ export const tipoGadget = materiali('tipo-gadget');
 // ─── Famiglie e Tipologie vino ───────────────────────────────────────────
 
 export const famiglie = materiali('famiglie');
+export const silos = materiali('silos');
 export const tipologieVino = materiali('tipologie-vino');
 
 // ─── Lotti e Movimenti ───────────────────────────────────────────────────

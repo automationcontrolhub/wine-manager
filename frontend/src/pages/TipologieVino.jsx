@@ -5,6 +5,7 @@ import Modal from '../components/Modal';
 import { useConfirm } from '../components/ConfirmDialog';
 import {
   famiglie as famiglieApi,
+  silos as silosApi,
   tipologieVino,
   tipoCartone, tipoTappo, tipoBottiglia,
   tipoEtichetta, tipoCapsula, tipoCestello,
@@ -21,28 +22,33 @@ export function TipologieVinoContent({ embedded = false }) {
   const confirm = useConfirm();
   const [tipologie, setTipologie] = useState([]);
   const [famiglieList, setFamiglieList] = useState([]);
+  const [silosList, setSilosList] = useState([]);
   const [materiali, setMateriali] = useState({});
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [showFamigliaModal, setShowFamigliaModal] = useState(false);
+  const [showSilosModal, setShowSilosModal] = useState(false);
 
   const [editingId, setEditingId] = useState(null);
   const [editingFamigliaId, setEditingFamigliaId] = useState(null);
+  const [editingSilosId, setEditingSilosId] = useState(null);
 
   const emptyForm = {
-    nome: '', famiglia: '', quantita_litri: 0,
+    silos: '',
     tipo_cartone: '', tipo_tappo: '', tipo_bottiglia: '',
     tipo_etichetta: '', tipo_capsula: '', tipo_cestello: '',
   };
   const [form, setForm] = useState(emptyForm);
   const [famigliaForm, setFamigliaForm] = useState({ nome: '', is_spumante: false });
+  const [silosForm, setSilosForm] = useState({ famiglia: '', nome: '', quantita_litri: 0 });
 
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [tip, fam, cart, tap, bot, eti, cap, ces] = await Promise.all([
+      const [tip, fam, sil, cart, tap, bot, eti, cap, ces] = await Promise.all([
         tipologieVino.list(),
         famiglieApi.list(),
+        silosApi.list(),
         tipoCartone.list(),
         tipoTappo.list(),
         tipoBottiglia.list(),
@@ -52,6 +58,7 @@ export function TipologieVinoContent({ embedded = false }) {
       ]);
       setTipologie(Array.isArray(tip) ? tip : tip.results || []);
       setFamiglieList(Array.isArray(fam) ? fam : fam.results || []);
+      setSilosList(Array.isArray(sil) ? sil : sil.results || []);
       setMateriali({
         cartoni: Array.isArray(cart) ? cart : [],
         tappi: Array.isArray(tap) ? tap : [],
@@ -68,8 +75,8 @@ export function TipologieVinoContent({ embedded = false }) {
 
   useEffect(() => { loadAll(); }, []);
 
-  const selectedFamiglia = famiglieList.find(f => f.id === Number(form.famiglia));
-  const isSpumante = selectedFamiglia?.is_spumante || false;
+  const selectedSilos = silosList.find(s => s.id === Number(form.silos));
+  const isSpumante = selectedSilos?.famiglia_is_spumante || false;
 
   const openCreate = () => {
     setEditingId(null);
@@ -80,9 +87,7 @@ export function TipologieVinoContent({ embedded = false }) {
   const openEdit = (t) => {
     setEditingId(t.id);
     setForm({
-      nome: t.nome,
-      famiglia: t.famiglia,
-      quantita_litri: t.quantita_litri,
+      silos: t.silos,
       tipo_cartone: t.tipo_cartone,
       tipo_tappo: t.tipo_tappo,
       tipo_bottiglia: t.tipo_bottiglia,
@@ -97,9 +102,7 @@ export function TipologieVinoContent({ embedded = false }) {
     e.preventDefault();
     try {
       const payload = {
-        nome: form.nome,
-        famiglia: Number(form.famiglia),
-        quantita_litri: parseFloat(form.quantita_litri) || 0,
+        silos: Number(form.silos),
         tipo_cartone: Number(form.tipo_cartone),
         tipo_tappo: Number(form.tipo_tappo),
         tipo_bottiglia: Number(form.tipo_bottiglia),
@@ -121,6 +124,60 @@ export function TipologieVinoContent({ embedded = false }) {
     } catch (e) {
       const msg = e.response?.data;
       toast.error(typeof msg === 'string' ? msg : JSON.stringify(msg) || 'Errore');
+    }
+  };
+
+  const openCreateSilos = () => {
+    setEditingSilosId(null);
+    setSilosForm({ famiglia: '', nome: '', quantita_litri: 0 });
+    setShowSilosModal(true);
+  };
+
+  const openEditSilos = (s) => {
+    setEditingSilosId(s.id);
+    setSilosForm({ famiglia: s.famiglia, nome: s.nome, quantita_litri: s.quantita_litri });
+    setShowSilosModal(true);
+  };
+
+  const handleSilosSubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const payload = {
+        famiglia: Number(silosForm.famiglia),
+        nome: silosForm.nome,
+        quantita_litri: parseFloat(silosForm.quantita_litri) || 0,
+      };
+      if (editingSilosId) {
+        await silosApi.update(editingSilosId, payload);
+        toast.success('Silos aggiornato!');
+      } else {
+        await silosApi.create(payload);
+        toast.success('Silos creato!');
+      }
+      setShowSilosModal(false);
+      setSilosForm({ famiglia: '', nome: '', quantita_litri: 0 });
+      setEditingSilosId(null);
+      loadAll();
+    } catch (e) {
+      const msg = e.response?.data;
+      toast.error(typeof msg === 'string' ? msg : JSON.stringify(msg) || 'Errore');
+    }
+  };
+
+  const handleDeleteSilos = async (s) => {
+    const ok = await confirm({
+      title: 'Eliminare il silos?',
+      message: `Stai per eliminare "${s.famiglia_nome} — ${s.nome}". Questa azione non può essere annullata.`,
+      confirmLabel: 'Elimina',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await silosApi.delete(s.id);
+      toast.success('Silos eliminato');
+      loadAll();
+    } catch (e) {
+      toast.error('Impossibile eliminare: potrebbe essere in uso da una tipologia');
     }
   };
 
@@ -159,7 +216,7 @@ export function TipologieVinoContent({ embedded = false }) {
   const handleDelete = async (t) => {
     const ok = await confirm({
       title: 'Eliminare la tipologia?',
-      message: `Stai per eliminare "${t.famiglia_nome} — ${t.nome}". Questa azione non può essere annullata.`,
+      message: `Stai per eliminare "${t.famiglia_nome} — ${t.silos_nome} (${t.tipo_bottiglia_nome})". Questa azione non può essere annullata.`,
       confirmLabel: 'Elimina',
       variant: 'danger',
     });
@@ -196,11 +253,10 @@ export function TipologieVinoContent({ embedded = false }) {
     </div>
   );
 
-  const grouped = {};
+  const tipologiePerSilos = {};
   tipologie.forEach(t => {
-    const fam = t.famiglia_nome || 'Senza famiglia';
-    if (!grouped[fam]) grouped[fam] = [];
-    grouped[fam].push(t);
+    if (!tipologiePerSilos[t.silos]) tipologiePerSilos[t.silos] = [];
+    tipologiePerSilos[t.silos].push(t);
   });
 
   return (
@@ -210,11 +266,14 @@ export function TipologieVinoContent({ embedded = false }) {
         <div className="flex items-center justify-between">
           <div>
             <h1 className="page-title">Tipologie Vino</h1>
-            <p className="text-bark-500">Gestisci le tipologie di vino e i materiali associati</p>
+            <p className="text-bark-500">Gestisci silos, tipologie di vino e i materiali associati</p>
           </div>
           <div className="flex gap-3">
             <button onClick={openCreateFamiglia} className="btn-secondary flex items-center gap-2">
               <Plus className="w-4 h-4" /> Nuova Famiglia
+            </button>
+            <button onClick={openCreateSilos} className="btn-secondary flex items-center gap-2">
+              <Plus className="w-4 h-4" /> Nuovo Silos
             </button>
             <button onClick={openCreate} className="btn-primary flex items-center gap-2">
               <Plus className="w-4 h-4" /> Nuova Tipologia
@@ -228,6 +287,9 @@ export function TipologieVinoContent({ embedded = false }) {
         <div className="flex justify-end gap-3">
           <button onClick={openCreateFamiglia} className="btn-secondary flex items-center gap-2">
             <Plus className="w-4 h-4" /> Nuova Famiglia
+          </button>
+          <button onClick={openCreateSilos} className="btn-secondary flex items-center gap-2">
+            <Plus className="w-4 h-4" /> Nuovo Silos
           </button>
           <button onClick={openCreate} className="btn-primary flex items-center gap-2">
             <Plus className="w-4 h-4" /> Nuova Tipologia
@@ -261,105 +323,126 @@ export function TipologieVinoContent({ embedded = false }) {
         )}
       </div>
 
-      {Object.keys(grouped).length === 0 ? (
+      <div className="card">
+        <h2 className="section-title">Silos</h2>
+        {silosList.length === 0 ? (
+          <p className="text-bark-400 text-sm">Nessun silos creato. Crea prima le famiglie, poi i silos.</p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {silosList.map(s => (
+              <div key={s.id} className="group flex items-center gap-2 px-3 py-2 rounded-lg bg-bark-50 border border-bark-100">
+                <span className="font-medium text-bark-800">{s.famiglia_nome} — {s.nome}</span>
+                <span className="flex items-center gap-1 text-sm text-wine-700">
+                  <Droplets className="w-3.5 h-3.5" />
+                  {parseFloat(s.quantita_litri).toLocaleString('it-IT')} L
+                </span>
+                <button onClick={() => openEditSilos(s)}
+                  className="p-1 rounded hover:bg-white text-bark-400 hover:text-wine-600 transition-colors"
+                  title="Modifica">
+                  <Edit3 className="w-3.5 h-3.5" />
+                </button>
+                <button onClick={() => handleDeleteSilos(s)}
+                  className="p-1 rounded hover:bg-white text-bark-400 hover:text-red-500 transition-colors"
+                  title="Elimina">
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {silosList.length === 0 ? (
         <div className="card text-center py-12">
           <Wine className="w-12 h-12 text-bark-300 mx-auto mb-3" />
           <p className="text-bark-500">Nessuna tipologia di vino configurata.</p>
-          <p className="text-bark-400 text-sm mt-1">Crea prima le famiglie e poi aggiungi le tipologie.</p>
+          <p className="text-bark-400 text-sm mt-1">Crea prima le famiglie, poi i silos e infine le tipologie.</p>
         </div>
       ) : (
-        Object.entries(grouped).map(([fam, items]) => (
-          <div key={fam} className="card animate-fade-in">
-            <h2 className="section-title flex items-center gap-2">
-              <Wine className="w-5 h-5 text-wine-600" />
-              {fam}
-              {items[0]?.famiglia_is_spumante && (
-                <span className="badge-wine ml-2">Spumante</span>
+        silosList.map(s => {
+          const items = tipologiePerSilos[s.id] || [];
+          return (
+            <div key={s.id} className="card animate-fade-in">
+              <h2 className="section-title flex items-center gap-2">
+                <Wine className="w-5 h-5 text-wine-600" />
+                {s.famiglia_nome} — {s.nome}
+                {s.famiglia_is_spumante && (
+                  <span className="badge-wine ml-2">Spumante</span>
+                )}
+                <span className="flex items-center gap-1 text-sm font-normal text-wine-700 ml-2">
+                  <Droplets className="w-3.5 h-3.5" />
+                  {parseFloat(s.quantita_litri).toLocaleString('it-IT')} L
+                </span>
+              </h2>
+              {items.length === 0 ? (
+                <p className="text-bark-400 text-sm">Nessun formato di imbottigliamento per questo silos.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <thead>
+                      <tr className="border-b border-bark-100">
+                        <th className="table-header">Bottiglia</th>
+                        <th className="table-header">Tappo</th>
+                        <th className="table-header">Etichetta</th>
+                        <th className="table-header">Capsula</th>
+                        <th className="table-header">Cartone</th>
+                        {s.famiglia_is_spumante && <th className="table-header">Cestello</th>}
+                        <th className="table-header w-24">Azioni</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {items.map(t => (
+                        <tr key={t.id} className="border-b border-bark-50 hover:bg-bark-50/50 transition-colors">
+                          <td className="table-cell font-semibold text-bark-900">{t.tipo_bottiglia_nome}</td>
+                          <td className="table-cell text-bark-600">{t.tipo_tappo_nome}</td>
+                          <td className="table-cell text-bark-600">{t.tipo_etichetta_nome}</td>
+                          <td className="table-cell text-bark-600">{t.tipo_capsula_nome}</td>
+                          <td className="table-cell text-bark-600">{t.tipo_cartone_nome}</td>
+                          {s.famiglia_is_spumante && (
+                            <td className="table-cell text-bark-600">{t.tipo_cestello_nome || '—'}</td>
+                          )}
+                          <td className="table-cell">
+                            <div className="flex gap-1">
+                              <button onClick={() => openEdit(t)}
+                                className="p-1.5 rounded-lg hover:bg-wine-50 text-bark-400 hover:text-wine-600 transition-colors"
+                                title="Modifica">
+                                <Edit3 className="w-4 h-4" />
+                              </button>
+                              <button onClick={() => handleDelete(t)}
+                                className="p-1.5 rounded-lg hover:bg-red-50 text-bark-400 hover:text-red-500 transition-colors"
+                                title="Elimina">
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
-            </h2>
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr className="border-b border-bark-100">
-                    <th className="table-header">Nome</th>
-                    <th className="table-header">Silos (L)</th>
-                    <th className="table-header">Bottiglia</th>
-                    <th className="table-header">Tappo</th>
-                    <th className="table-header">Etichetta</th>
-                    <th className="table-header">Capsula</th>
-                    <th className="table-header">Cartone</th>
-                    {items[0]?.famiglia_is_spumante && <th className="table-header">Cestello</th>}
-                    <th className="table-header w-24">Azioni</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map(t => (
-                    <tr key={t.id} className="border-b border-bark-50 hover:bg-bark-50/50 transition-colors">
-                      <td className="table-cell font-semibold text-bark-900">{t.nome}</td>
-                      <td className="table-cell">
-                        <span className="flex items-center gap-1">
-                          <Droplets className="w-3.5 h-3.5 text-wine-500" />
-                          {parseFloat(t.quantita_litri).toLocaleString('it-IT')}
-                        </span>
-                      </td>
-                      <td className="table-cell text-bark-600">{t.tipo_bottiglia_nome}</td>
-                      <td className="table-cell text-bark-600">{t.tipo_tappo_nome}</td>
-                      <td className="table-cell text-bark-600">{t.tipo_etichetta_nome}</td>
-                      <td className="table-cell text-bark-600">{t.tipo_capsula_nome}</td>
-                      <td className="table-cell text-bark-600">{t.tipo_cartone_nome}</td>
-                      {t.famiglia_is_spumante && (
-                        <td className="table-cell text-bark-600">{t.tipo_cestello_nome || '—'}</td>
-                      )}
-                      <td className="table-cell">
-                        <div className="flex gap-1">
-                          <button onClick={() => openEdit(t)}
-                            className="p-1.5 rounded-lg hover:bg-wine-50 text-bark-400 hover:text-wine-600 transition-colors"
-                            title="Modifica">
-                            <Edit3 className="w-4 h-4" />
-                          </button>
-                          <button onClick={() => handleDelete(t)}
-                            className="p-1.5 rounded-lg hover:bg-red-50 text-bark-400 hover:text-red-500 transition-colors"
-                            title="Elimina">
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
             </div>
-          </div>
-        ))
+          );
+        })
       )}
 
       <Modal open={showModal} onClose={() => setShowModal(false)}
         title={editingId ? 'Modifica Tipologia' : 'Nuova Tipologia di Vino'} wide>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="label">Famiglia</label>
-              <select className="select-field" required value={form.famiglia}
-                onChange={e => setForm({...form, famiglia: e.target.value})}>
-                <option value="">Seleziona...</option>
-                {famiglieList.map(f => (
-                  <option key={f.id} value={f.id}>
-                    {f.nome} {f.is_spumante ? '(Spumante)' : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="label">Nome tipologia</label>
-              <input className="input-field" required placeholder="es: Rosso, Brut Nature..."
-                value={form.nome} onChange={e => setForm({...form, nome: e.target.value})} />
-            </div>
-          </div>
-
           <div>
-            <label className="label">Quantità nel silos (litri)</label>
-            <input type="number" step="0.01" min="0" className="input-field"
-              value={form.quantita_litri} onChange={e => setForm({...form, quantita_litri: e.target.value})} />
+            <label className="label">Silos</label>
+            <select className="select-field" required value={form.silos}
+              onChange={e => setForm({...form, silos: e.target.value})}>
+              <option value="">Seleziona...</option>
+              {silosList.map(s => (
+                <option key={s.id} value={s.id}>
+                  {s.famiglia_nome} — {s.nome} ({parseFloat(s.quantita_litri).toLocaleString('it-IT')} L)
+                </option>
+              ))}
+            </select>
+            {silosList.length === 0 && (
+              <p className="text-xs text-bark-400 mt-1">Nessun silos disponibile: creane uno prima con "Nuovo Silos".</p>
+            )}
           </div>
 
           <hr className="border-bark-100" />
@@ -457,6 +540,41 @@ export function TipologieVinoContent({ embedded = false }) {
             <button type="button" onClick={() => setShowFamigliaModal(false)} className="btn-secondary">Annulla</button>
             <button type="submit" className="btn-primary">
               {editingFamigliaId ? 'Salva Modifiche' : 'Crea Famiglia'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={showSilosModal} onClose={() => setShowSilosModal(false)}
+        title={editingSilosId ? 'Modifica Silos' : 'Nuovo Silos'}>
+        <form onSubmit={handleSilosSubmit} className="space-y-4">
+          <div>
+            <label className="label">Famiglia</label>
+            <select className="select-field" required value={silosForm.famiglia}
+              onChange={e => setSilosForm({...silosForm, famiglia: e.target.value})}>
+              <option value="">Seleziona...</option>
+              {famiglieList.map(f => (
+                <option key={f.id} value={f.id}>
+                  {f.nome} {f.is_spumante ? '(Spumante)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="label">Nome silos</label>
+            <input className="input-field" required placeholder="es: Rosso, Brut Nature..."
+              value={silosForm.nome} onChange={e => setSilosForm({...silosForm, nome: e.target.value})} />
+          </div>
+          <div>
+            <label className="label">Quantità nel silos (litri)</label>
+            <input type="number" step="0.01" min="0" className="input-field"
+              value={silosForm.quantita_litri}
+              onChange={e => setSilosForm({...silosForm, quantita_litri: e.target.value})} />
+          </div>
+          <div className="flex justify-end gap-3 pt-4 border-t border-bark-100">
+            <button type="button" onClick={() => setShowSilosModal(false)} className="btn-secondary">Annulla</button>
+            <button type="submit" className="btn-primary">
+              {editingSilosId ? 'Salva Modifiche' : 'Crea Silos'}
             </button>
           </div>
         </form>

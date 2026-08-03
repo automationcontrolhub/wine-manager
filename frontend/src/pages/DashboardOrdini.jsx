@@ -99,7 +99,7 @@ function FiltriGlobali({ filtri, setFiltri, opzioni }) {
   const tipologieDisp = useMemo(() => {
     if (!filtri.famiglia_id) return opzioni.tipologie_vino || [];
     return (opzioni.tipologie_vino || []).filter(
-      t => String(t.famiglia_id) === String(filtri.famiglia_id)
+      t => String(t.silos__famiglia_id) === String(filtri.famiglia_id)
     );
   }, [filtri.famiglia_id, opzioni.tipologie_vino]);
 
@@ -284,7 +284,8 @@ function FiltriGlobali({ filtri, setFiltri, opzioni }) {
             <option value="">Tutte</option>
             {tipologieDisp.map(t => (
               <option key={t.id} value={t.id}>
-                {t.famiglia__nome ? `${t.famiglia__nome} — ` : ''}{t.nome}
+                {t.silos__famiglia__nome ? `${t.silos__famiglia__nome} — ` : ''}
+                {t.silos__nome} ({t.tipo_bottiglia__nome})
               </option>
             ))}
           </select>

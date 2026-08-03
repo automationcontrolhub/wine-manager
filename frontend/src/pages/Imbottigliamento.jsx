@@ -261,8 +261,10 @@ export default function Imbottigliamento() {
             {senzaEtichetta.map((s, i) => (
               <div key={i} className="flex items-center justify-between p-4 rounded-xl bg-amber-50 border border-amber-200">
                 <div>
-                  <p className="font-semibold text-bark-900">{s.tipologia_vino__nome}</p>
-                  <p className="text-xs text-bark-500">{s.tipologia_vino__famiglia__nome}</p>
+                  <p className="font-semibold text-bark-900">
+                    {s.tipologia_vino__silos__nome} ({s.tipologia_vino__tipo_bottiglia__nome})
+                  </p>
+                  <p className="text-xs text-bark-500">{s.tipologia_vino__silos__famiglia__nome}</p>
                   <p className="text-xs text-bark-400">
                     {s.ha_capsula ? 'Con capsula' : 'Senza capsula'}
                   </p>
@@ -462,7 +464,7 @@ export default function Imbottigliamento() {
               onChange={e => setFormSenza({...formSenza, tipologia_vino_id: e.target.value})}>
               <option value="">Seleziona tipologia...</option>
               {tipologie.map(t => (
-                <option key={t.id} value={t.id}>{t.famiglia_nome} — {t.nome}</option>
+                <option key={t.id} value={t.id}>{t.famiglia_nome} — {t.silos_nome} ({t.tipo_bottiglia_nome})</option>
               ))}
             </select>
           </div>
@@ -506,7 +508,7 @@ export default function Imbottigliamento() {
               onChange={e => setFormCon({...formCon, tipologia_vino_id: e.target.value})}>
               <option value="">Seleziona tipologia...</option>
               {tipologie.map(t => (
-                <option key={t.id} value={t.id}>{t.famiglia_nome} — {t.nome}</option>
+                <option key={t.id} value={t.id}>{t.famiglia_nome} — {t.silos_nome} ({t.tipo_bottiglia_nome})</option>
               ))}
             </select>
           </div>
@@ -567,7 +569,7 @@ export default function Imbottigliamento() {
                   .reduce((sum, s) => sum + s.totale, 0);
                 return (
                   <option key={tipId} value={tipId}>
-                    {info.tipologia_vino__famiglia__nome} — {info.tipologia_vino__nome} ({tot} disponibili)
+                    {info.tipologia_vino__silos__famiglia__nome} — {info.tipologia_vino__silos__nome} ({info.tipologia_vino__tipo_bottiglia__nome}) ({tot} disponibili)
                   </option>
                 );
               })}
@@ -660,7 +662,7 @@ export default function Imbottigliamento() {
               <option value="">Seleziona etichetta da applicare...</option>
               {tipologie.map(t => (
                 <option key={t.id} value={t.id}>
-                  {t.famiglia_nome} — {t.nome} (etichetta: {t.tipo_etichetta_nome})
+                  {t.famiglia_nome} — {t.silos_nome} ({t.tipo_bottiglia_nome}, etichetta: {t.tipo_etichetta_nome})
                 </option>
               ))}
             </select>

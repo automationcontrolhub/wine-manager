@@ -2,7 +2,7 @@ from rest_framework import serializers
 from decimal import Decimal
 from .models import (
     TipoCartone, TipoTappo, TipoBottiglia, TipoEtichetta,
-    TipoCapsula, TipoCestello, TipoGadget, FamigliaVino, TipologiaVino,
+    TipoCapsula, TipoCestello, TipoGadget, FamigliaVino, Silos, TipologiaVino,
     LottoBottiglie, MovimentoMagazzino, OperazioneImbottigliamento,
     Cliente, Agente, Ordine, RigaOrdineBottiglia, RigaOrdineGadget,
     Paese, Regione, Provincia, Citta,
@@ -87,9 +87,23 @@ class FamigliaVinoSerializer(serializers.ModelSerializer):
         fields = '__all__'
 
 
-class TipologiaVinoSerializer(serializers.ModelSerializer):
+class SilosSerializer(serializers.ModelSerializer):
     famiglia_nome = serializers.CharField(source='famiglia.nome', read_only=True)
     famiglia_is_spumante = serializers.BooleanField(source='famiglia.is_spumante', read_only=True)
+
+    class Meta:
+        model = Silos
+        fields = '__all__'
+
+
+class TipologiaVinoSerializer(serializers.ModelSerializer):
+    silos_nome = serializers.CharField(source='silos.nome', read_only=True)
+    famiglia_nome = serializers.CharField(source='silos.famiglia.nome', read_only=True)
+    famiglia_is_spumante = serializers.BooleanField(source='silos.famiglia.is_spumante', read_only=True)
+    quantita_litri = serializers.DecimalField(
+        source='silos.quantita_litri', read_only=True,
+        max_digits=12, decimal_places=2
+    )
     tipo_cartone_nome = serializers.CharField(source='tipo_cartone.nome', read_only=True)
     tipo_cartone_capacita = serializers.IntegerField(
         source='tipo_cartone.capacita_bottiglie', read_only=True
@@ -111,7 +125,7 @@ class TipologiaVinoSerializer(serializers.ModelSerializer):
 
 class AggiuntaVinoSerializer(serializers.Serializer):
     """Per aggiungere litri a un silos esistente."""
-    tipologia_vino_id = serializers.IntegerField()
+    silos_id = serializers.IntegerField()
     litri = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal('0.01'))
 
 
@@ -119,7 +133,7 @@ class AggiuntaVinoSerializer(serializers.Serializer):
 
 class LottoBottiglieSerializer(serializers.ModelSerializer):
     tipologia_vino_nome = serializers.CharField(source='tipologia_vino.__str__', read_only=True)
-    famiglia_nome = serializers.CharField(source='tipologia_vino.famiglia.nome', read_only=True)
+    famiglia_nome = serializers.CharField(source='tipologia_vino.silos.famiglia.nome', read_only=True)
 
     class Meta:
         model = LottoBottiglie
@@ -213,7 +227,7 @@ class RettificaMagazzinoSerializer(serializers.Serializer):
 
 class RettificaSilosSerializer(serializers.Serializer):
     """Per impostare la quantità assoluta di litri in un silos con logging."""
-    tipologia_vino_id = serializers.IntegerField()
+    silos_id = serializers.IntegerField()
     nuova_quantita_litri = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0)
 
 
@@ -275,7 +289,7 @@ class AgenteSerializer(serializers.ModelSerializer):
 
 class RigaOrdineBottigliaSerializer(serializers.ModelSerializer):
     tipologia_vino_nome = serializers.SerializerMethodField()
-    famiglia_nome = serializers.CharField(source='tipologia_vino.famiglia.nome', read_only=True)
+    famiglia_nome = serializers.CharField(source='tipologia_vino.silos.famiglia.nome', read_only=True)
     subtotale = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
 
     def get_tipologia_vino_nome(self, obj):

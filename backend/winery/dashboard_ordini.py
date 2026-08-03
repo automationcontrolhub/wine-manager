@@ -122,7 +122,10 @@ def _filtered_ordini(request, *, only_confermato=True, ignore_periodo=False):
         Ordine.objects.all()
         .select_related('cliente', 'agente',
                         'cliente__paese', 'cliente__regione', 'cliente__provincia')
-        .prefetch_related('righe_bottiglie__tipologia_vino__famiglia')
+        .prefetch_related(
+            'righe_bottiglie__tipologia_vino__silos__famiglia',
+            'righe_bottiglie__tipologia_vino__tipo_bottiglia',
+        )
     )
 
     if only_confermato:
@@ -165,7 +168,7 @@ def _filtered_ordini(request, *, only_confermato=True, ignore_periodo=False):
     famiglia_id = _arg('famiglia_id', 'famiglia')
     if famiglia_id:
         qs = qs.filter(
-            righe_bottiglie__tipologia_vino__famiglia_id=famiglia_id
+            righe_bottiglie__tipologia_vino__silos__famiglia_id=famiglia_id
         ).distinct()
 
     tipologia_id = _arg('tipologia_id', 'tipologia')
@@ -213,7 +216,7 @@ def _matches_product_filters(riga, request):
     famiglia_id = request.GET.get('famiglia_id') or request.GET.get('famiglia')
     if famiglia_id:
         try:
-            if riga.tipologia_vino.famiglia_id != int(famiglia_id):
+            if riga.tipologia_vino.silos.famiglia_id != int(famiglia_id):
                 return False
         except (ValueError, TypeError):
             pass
@@ -262,8 +265,10 @@ def dashboard_ordini_filtri(request):
             FamigliaVino.objects.values('id', 'nome').order_by('nome')
         ),
         'tipologie_vino': list(
-            TipologiaVino.objects.values('id', 'nome', 'famiglia_id', 'famiglia__nome')
-                                 .order_by('famiglia__nome', 'nome')
+            TipologiaVino.objects.values(
+                'id', 'silos__nome', 'tipo_bottiglia__nome',
+                'silos__famiglia_id', 'silos__famiglia__nome',
+            ).order_by('silos__famiglia__nome', 'silos__nome')
         ),
     })
 
@@ -549,14 +554,14 @@ def dashboard_ordini_prodotti(request):
         fam_seen_in_order = set()
         for r in righe_ok:
             tv = r.tipologia_vino
-            fam = tv.famiglia
+            fam = tv.silos.famiglia
 
             sub_lordo = Decimal(r.quantita) * r.prezzo_unitario
             sub_netto = (sub_lordo * coeff_sconto).quantize(Decimal('0.01'))
 
             t = by_tip.setdefault(tv.id, {
                 'tipologia_id': tv.id,
-                'tipologia': tv.nome,
+                'tipologia': f"{tv.silos.nome} ({tv.tipo_bottiglia.nome})",
                 'famiglia_id': fam.id,
                 'famiglia': fam.nome,
                 'bottiglie': 0,

@@ -1,7 +1,7 @@
 from django.contrib import admin
 from .models import (
     TipoCartone, TipoTappo, TipoBottiglia, TipoEtichetta,
-    TipoCapsula, TipoCestello, TipoGadget, FamigliaVino, TipologiaVino,
+    TipoCapsula, TipoCestello, TipoGadget, FamigliaVino, Silos, TipologiaVino,
     LottoBottiglie, MovimentoMagazzino, OperazioneImbottigliamento,
     Cliente, Agente, Ordine, RigaOrdineBottiglia, RigaOrdineGadget,
 )
@@ -38,10 +38,15 @@ class TipoGadgetAdmin(admin.ModelAdmin):
 class FamigliaVinoAdmin(admin.ModelAdmin):
     list_display = ['nome', 'is_spumante']
 
-@admin.register(TipologiaVino)
-class TipologiaVinoAdmin(admin.ModelAdmin):
+@admin.register(Silos)
+class SilosAdmin(admin.ModelAdmin):
     list_display = ['nome', 'famiglia', 'quantita_litri']
     list_filter = ['famiglia']
+
+@admin.register(TipologiaVino)
+class TipologiaVinoAdmin(admin.ModelAdmin):
+    list_display = ['silos', 'tipo_bottiglia']
+    list_filter = ['silos__famiglia']
 
 @admin.register(LottoBottiglie)
 class LottoBottiglieAdmin(admin.ModelAdmin):

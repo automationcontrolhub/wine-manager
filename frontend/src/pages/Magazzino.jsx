@@ -6,7 +6,7 @@ import { useConfirm } from '../components/ConfirmDialog';
 import {
   tipoCartone, tipoTappo, tipoBottiglia,
   tipoEtichetta, tipoCapsula, tipoCestello, tipoGadget,
-  tipologieVino, caricoMagazzino, aggiuntaVino,
+  silos as silosApi, caricoMagazzino, aggiuntaVino,
   rettificaMagazzino, rettificaSilos,
 } from '../api/client';
 
@@ -23,13 +23,13 @@ const CATEGORIE = [
 export default function Magazzino() {
   const confirm = useConfirm();
   const [data, setData] = useState({});
-  const [tipologie, setTipologie] = useState([]);
+  const [silosList, setSilosList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showCarico, setShowCarico] = useState(false);
   const [showVinoModal, setShowVinoModal] = useState(false);
   const [showEditQty, setShowEditQty] = useState(false);
   const [caricoForm, setCaricoForm] = useState({ categoria: '', tipo_id: '', quantita: '' });
-  const [vinoForm, setVinoForm] = useState({ tipologia_vino_id: '', litri: '' });
+  const [vinoForm, setVinoForm] = useState({ silos_id: '', litri: '' });
   const [editForm, setEditForm] = useState({ categoria: '', id: null, nome: '', quantita: '' });
   const [showEditSilos, setShowEditSilos] = useState(false);
   const [editSilosForm, setEditSilosForm] = useState({ id: null, nome: '', litri: '' });
@@ -38,11 +38,11 @@ export default function Magazzino() {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [tipRes, ...catResponses] = await Promise.all([
-        tipologieVino.list(),
+      const [silRes, ...catResponses] = await Promise.all([
+        silosApi.list(),
         ...CATEGORIE.map(cat => cat.api.list()),
       ]);
-      setTipologie(Array.isArray(tipRes) ? tipRes : tipRes.results || []);
+      setSilosList(Array.isArray(silRes) ? silRes : silRes.results || []);
       const results = {};
       CATEGORIE.forEach((cat, i) => {
         const res = catResponses[i];
@@ -78,12 +78,12 @@ export default function Magazzino() {
     e.preventDefault();
     try {
       await aggiuntaVino({
-        tipologia_vino_id: Number(vinoForm.tipologia_vino_id),
+        silos_id: Number(vinoForm.silos_id),
         litri: parseFloat(vinoForm.litri),
       });
       toast.success('Vino aggiunto al silos!');
       setShowVinoModal(false);
-      setVinoForm({ tipologia_vino_id: '', litri: '' });
+      setVinoForm({ silos_id: '', litri: '' });
       loadAll();
     } catch (e) {
       toast.error(e.response?.data?.error || 'Errore');
@@ -114,8 +114,8 @@ export default function Magazzino() {
     }
   };
 
-  const openEditSilos = (tipologia) => {
-    setEditSilosForm({ id: tipologia.id, nome: `${tipologia.famiglia_nome} — ${tipologia.nome}`, litri: tipologia.quantita_litri });
+  const openEditSilos = (s) => {
+    setEditSilosForm({ id: s.id, nome: `${s.famiglia_nome} — ${s.nome}`, litri: s.quantita_litri });
     setShowEditSilos(true);
   };
 
@@ -123,7 +123,7 @@ export default function Magazzino() {
     e.preventDefault();
     try {
       await rettificaSilos({
-        tipologia_vino_id: editSilosForm.id,
+        silos_id: editSilosForm.id,
         nuova_quantita_litri: parseFloat(editSilosForm.litri),
       });
       toast.success('Quantità silos aggiornata');
@@ -234,21 +234,21 @@ export default function Magazzino() {
         <h2 className="section-title flex items-center gap-2">
           <Wine className="w-5 h-5 text-wine-600" /> Silos Vino
         </h2>
-        {tipologie.length === 0 ? (
-          <p className="text-bark-400 text-sm">Nessuna tipologia configurata.</p>
+        {silosList.length === 0 ? (
+          <p className="text-bark-400 text-sm">Nessun silos configurato.</p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {tipologie.map(t => (
-              <div key={t.id} className="flex items-center justify-between p-4 rounded-xl bg-bark-50 border border-bark-100">
+            {silosList.map(s => (
+              <div key={s.id} className="flex items-center justify-between p-4 rounded-xl bg-bark-50 border border-bark-100">
                 <div>
-                  <p className="font-semibold text-bark-900">{t.nome}</p>
-                  <p className="text-xs text-bark-500">{t.famiglia_nome}</p>
+                  <p className="font-semibold text-bark-900">{s.nome}</p>
+                  <p className="text-xs text-bark-500">{s.famiglia_nome}</p>
                 </div>
                 <div className="flex items-center gap-3">
                   <span className="text-lg font-display font-bold text-wine-700">
-                    {parseFloat(t.quantita_litri).toLocaleString('it-IT')} L
+                    {parseFloat(s.quantita_litri).toLocaleString('it-IT')} L
                   </span>
-                  <button onClick={() => openEditSilos(t)}
+                  <button onClick={() => openEditSilos(s)}
                     className="p-1.5 rounded-lg hover:bg-wine-50 text-bark-400 hover:text-wine-600 transition-colors"
                     title="Modifica quantità silos">
                     <Edit3 className="w-4 h-4" />
@@ -302,12 +302,12 @@ export default function Magazzino() {
       <Modal open={showVinoModal} onClose={() => setShowVinoModal(false)} title="Aggiungi Vino al Silos">
         <form onSubmit={handleAggiuntaVino} className="space-y-4">
           <div>
-            <label className="label">Tipologia vino</label>
-            <select className="select-field" required value={vinoForm.tipologia_vino_id}
-              onChange={e => setVinoForm({...vinoForm, tipologia_vino_id: e.target.value})}>
+            <label className="label">Silos</label>
+            <select className="select-field" required value={vinoForm.silos_id}
+              onChange={e => setVinoForm({...vinoForm, silos_id: e.target.value})}>
               <option value="">Seleziona...</option>
-              {tipologie.map(t => (
-                <option key={t.id} value={t.id}>{t.famiglia_nome} — {t.nome}</option>
+              {silosList.map(s => (
+                <option key={s.id} value={s.id}>{s.famiglia_nome} — {s.nome}</option>
               ))}
             </select>
           </div>

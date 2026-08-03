@@ -125,19 +125,37 @@ class FamigliaVino(models.Model):
         return self.nome
 
 
-class TipologiaVino(models.Model):
+class Silos(models.Model):
     """
-    Una specifica tipologia di vino — es: Etna DOC Rosso, SN35 Brut Nature.
-    Ogni tipologia ha associati i materiali specifici da usare per l'imbottigliamento.
-    Il vino si trova in un silos con una quantità in litri.
+    Contenitore fisico di vino sfuso — es: Etna DOC Rosso, SN35 Brut Nature.
+    Una famiglia può avere più silos (es. Rosso, Riserva); più tipologie di
+    imbottigliamento (formati) possono attingere allo stesso silos.
     """
-    nome = models.CharField(max_length=200)
-    famiglia = models.ForeignKey(FamigliaVino, on_delete=models.CASCADE, related_name='tipologie')
+    famiglia = models.ForeignKey(FamigliaVino, on_delete=models.CASCADE, related_name='silos')
+    nome = models.CharField(max_length=200, help_text="es: Rosso, Brut Nature...")
     quantita_litri = models.DecimalField(
         max_digits=12, decimal_places=2, default=0,
         validators=[MinValueValidator(0)],
         help_text="Litri disponibili nel silos"
     )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name_plural = "Silos"
+        ordering = ['famiglia__nome', 'nome']
+        unique_together = ['nome', 'famiglia']
+
+    def __str__(self):
+        return f"{self.famiglia.nome} — {self.nome}"
+
+
+class TipologiaVino(models.Model):
+    """
+    Un formato di imbottigliamento per un silos — es: silos "Rosso" in bottiglie
+    da 0.75L oppure da 1.5L. Ogni tipologia ha associati i materiali specifici
+    da usare per l'imbottigliamento; il vino sfuso si attinge dal silos collegato.
+    """
+    silos = models.ForeignKey(Silos, on_delete=models.PROTECT, related_name='tipologie')
 
     # Materiali associati
     tipo_cartone = models.ForeignKey(TipoCartone, on_delete=models.PROTECT, related_name='+')
@@ -155,11 +173,11 @@ class TipologiaVino(models.Model):
 
     class Meta:
         verbose_name_plural = "Tipologie vino"
-        ordering = ['famiglia__nome', 'nome']
-        unique_together = ['nome', 'famiglia']
+        ordering = ['silos__famiglia__nome', 'silos__nome', 'tipo_bottiglia__nome']
+        unique_together = ['silos', 'tipo_bottiglia']
 
     def __str__(self):
-        return f"{self.famiglia.nome} — {self.nome}"
+        return f"{self.silos} ({self.tipo_bottiglia.nome})"
 
 
 # ─── LOTTI BOTTIGLIE ──────────────────────────────────────────────────────
