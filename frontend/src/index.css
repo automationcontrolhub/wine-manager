@@ -123,3 +123,96 @@ body {
 .animate-slide-in {
   animation: slideIn 0.3s ease-out;
 }
+
+/* ─────────────────────────────────────────────────────────────────────────
+   VERSIONE MOBILE (iPhone / iPad / Android)
+   Attiva solo dentro .mobile-shell, quindi la versione desktop non è toccata.
+   ───────────────────────────────────────────────────────────────────────── */
+
+.mobile-header {
+  @apply sticky top-0 z-20 flex items-center gap-2.5 px-4
+         bg-bark-950 border-b border-bark-800/50;
+  /* Su iPhone con notch la status bar invade l'header: si aggiunge l'inset. */
+  padding-top: env(safe-area-inset-top);
+  height: calc(3.5rem + env(safe-area-inset-top));
+}
+
+.mobile-content {
+  padding: 1rem 0.75rem;
+  /* Spazio per non finire sotto la tab bar fissa. */
+  padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+}
+
+.mobile-tabbar {
+  @apply fixed bottom-0 left-0 right-0 z-20 flex bg-white border-t border-bark-200;
+  /* Barra gesti di iPhone / Android: evita che i tab ci finiscano sotto. */
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Tipografia e spaziature più compatte sullo schermo piccolo */
+.mobile-shell .card {
+  padding: 1rem;
+}
+
+.mobile-shell .page-title {
+  font-size: 1.5rem;
+  line-height: 2rem;
+}
+
+.mobile-shell .section-title {
+  font-size: 1.0625rem;
+  margin-bottom: 0.75rem;
+}
+
+/* ── Tabelle → card impilate ───────────────────────────────────────────────
+   Sotto i 900px una tabella a 4-5 colonne obbligherebbe a scorrere in
+   orizzontale, quindi ogni riga diventa un riquadro con "etichetta → valore".
+   Sopra i 900px (iPad in orizzontale) le tabelle ci stanno comodamente e si
+   lasciano com'erano: si leggono meglio di una colonna di card larghissime.
+   L'attributo data-label lo inserisce useTableCards.js copiandolo dal <thead>.
+   ------------------------------------------------------------------------ */
+@media (max-width: 900px) {
+  .mobile-shell table {
+    display: block;
+    width: 100%;
+  }
+
+  .mobile-shell table thead {
+    display: none;
+  }
+
+  .mobile-shell table tbody {
+    display: block;
+  }
+
+  .mobile-shell table tbody tr {
+    @apply block mb-2.5 px-3.5 py-3 bg-white border border-bark-100 rounded-xl;
+  }
+
+  .mobile-shell table tbody tr:last-child {
+    margin-bottom: 0;
+  }
+
+  .mobile-shell table tbody td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.3rem 0;
+    border: 0;
+    text-align: right;
+    /* Descrizioni e nomi lunghi vanno a capo invece di allargare la card. */
+    overflow-wrap: anywhere;
+  }
+
+  .mobile-shell table tbody td::before {
+    @apply shrink-0 text-left text-[0.6875rem] font-bold uppercase tracking-wider text-bark-500;
+    content: attr(data-label);
+    max-width: 45%;
+  }
+
+  /* Colonne senza intestazione: nessuna etichetta, valore a tutta larghezza. */
+  .mobile-shell table tbody td:not([data-label])::before {
+    content: none;
+  }
+}

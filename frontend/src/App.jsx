@@ -6,6 +6,8 @@ import {
   ChevronLeft, ChevronRight, ShoppingCart, BarChart3,
 } from 'lucide-react';
 import { ConfirmProvider } from './components/ConfirmDialog';
+import MobileApp from './mobile/MobileApp';
+import { isMobileDevice } from './utils/device';
 import Dashboard from './pages/Dashboard';
 import Magazzino from './pages/Magazzino';
 import Imbottigliamento from './pages/Imbottigliamento';
@@ -70,14 +72,40 @@ function Sidebar({ collapsed, setCollapsed }) {
   );
 }
 
-export default function App() {
+function DesktopApp() {
   const [collapsed, setCollapsed] = React.useState(false);
+
+  return (
+    <div className="flex min-h-screen bg-[#faf8f5]">
+      <Sidebar collapsed={collapsed} setCollapsed={setCollapsed} />
+      <main className={`flex-1 transition-all duration-300 ${collapsed ? 'ml-[72px]' : 'ml-64'}`}>
+        <div className="p-8 max-w-7xl mx-auto">
+          <Routes>
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/dashboard" element={<Dashboard />} />
+            {/* Compatibilità retroattiva: vecchi link a /tipologie redirezionano a Configurazione */}
+            <Route path="/tipologie" element={<Navigate to="/configurazione" replace />} />
+            <Route path="/magazzino" element={<Magazzino />} />
+            <Route path="/imbottigliamento" element={<Imbottigliamento />} />
+            <Route path="/ordini" element={<Ordini />} />
+            <Route path="/dashboard-ordini" element={<DashboardOrdini />} />
+            <Route path="/configurazione" element={<Configurazione />} />
+          </Routes>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+export default function App() {
+  // Calcolato una sola volta: il tipo di dispositivo non cambia in corsa.
+  const mobile = React.useMemo(() => isMobileDevice(), []);
 
   return (
     <BrowserRouter>
       <ConfirmProvider>
         <Toaster
-          position="top-right"
+          position={mobile ? 'top-center' : 'top-right'}
           toastOptions={{
             duration: 3000,
             style: {
@@ -88,24 +116,7 @@ export default function App() {
             },
           }}
         />
-        <div className="flex min-h-screen bg-[#faf8f5]">
-          <Sidebar collapsed={collapsed} setCollapsed={setCollapsed} />
-          <main className={`flex-1 transition-all duration-300 ${collapsed ? 'ml-[72px]' : 'ml-64'}`}>
-            <div className="p-8 max-w-7xl mx-auto">
-              <Routes>
-                <Route path="/" element={<Navigate to="/dashboard" replace />} />
-                <Route path="/dashboard" element={<Dashboard />} />
-                {/* Compatibilità retroattiva: vecchi link a /tipologie redirezionano a Configurazione */}
-                <Route path="/tipologie" element={<Navigate to="/configurazione" replace />} />
-                <Route path="/magazzino" element={<Magazzino />} />
-                <Route path="/imbottigliamento" element={<Imbottigliamento />} />
-                <Route path="/ordini" element={<Ordini />} />
-                <Route path="/dashboard-ordini" element={<DashboardOrdini />} />
-                <Route path="/configurazione" element={<Configurazione />} />
-              </Routes>
-            </div>
-          </main>
-        </div>
+        {mobile ? <MobileApp /> : <DesktopApp />}
       </ConfirmProvider>
     </BrowserRouter>
   );

@@ -246,14 +246,18 @@ def _verifica_materiali(tipologia, quantita, con_etichetta=True, con_capsula=Tru
                 f"servono {quantita}, disponibili {tipologia.tipo_cestello.quantita}"
             )
 
-    # Cartoni
-    cap = tipologia.tipo_cartone.capacita_bottiglie
-    cartoni_necessari = -(-quantita // cap)  # ceil division
-    if tipologia.tipo_cartone.quantita < cartoni_necessari:
-        errori.append(
-            f"Cartoni '{tipologia.tipo_cartone.nome}' insufficienti: "
-            f"servono {cartoni_necessari}, disponibili {tipologia.tipo_cartone.quantita}"
-        )
+    # Cartoni — solo per bottiglie finite.
+    # Una bottiglia senza etichetta non è ancora incartonabile: dovrà passare
+    # da "associa etichetta", ed è lì che si prende il cartone. Chiederli qui
+    # bloccherebbe l'imbottigliamento per una scorta che non serve ancora.
+    if con_etichetta:
+        cap = tipologia.tipo_cartone.capacita_bottiglie
+        cartoni_necessari = -(-quantita // cap)  # ceil division
+        if tipologia.tipo_cartone.quantita < cartoni_necessari:
+            errori.append(
+                f"Cartoni '{tipologia.tipo_cartone.nome}' insufficienti: "
+                f"servono {cartoni_necessari}, disponibili {tipologia.tipo_cartone.quantita}"
+            )
 
     return errori
 
@@ -329,7 +333,13 @@ def _scala_materiali(tipologia, quantita, con_etichetta=True, con_capsula=True):
             descrizione=f"Cestelli per {tipologia}",
         )
 
-    # Scala cartoni
+    # Scala cartoni — solo per bottiglie finite (vedi _verifica_materiali).
+    # Per le bottiglie senza etichetta il cartone viene preso più avanti, in
+    # associa_etichetta. Ritorna 0 così lo snapshot dell'operazione registra
+    # che nessun cartone è stato consumato, e l'annullamento non ne restituisce.
+    if not con_etichetta:
+        return 0
+
     tipologia.tipo_cartone.quantita -= cartoni_necessari
     tipologia.tipo_cartone.save(update_fields=['quantita'])
     MovimentoMagazzino.objects.create(
@@ -542,7 +552,14 @@ def associa_etichetta(request):
         # Le capsule da aggiungere sono pari a quantita se parto da SENZA capsula, altrimenti 0
         capsule_da_aggiungere = 0 if parti_da_con_capsula else quantita
 
-        # Verifica disponibilità etichette e capsule della DESTINAZIONE
+        # È qui che la bottiglia diventa finita, quindi è qui che si prende il
+        # cartone: all'imbottigliamento senza etichetta non ne era stato scalato
+        # nessuno. Si usa il cartone della tipologia DESTINAZIONE, perché è il
+        # prodotto finito a determinare l'imballo.
+        cap_cartone = tipologia_dest.tipo_cartone.capacita_bottiglie
+        cartoni_necessari = -(-quantita // cap_cartone)  # ceil division
+
+        # Verifica disponibilità etichette, capsule e cartoni della DESTINAZIONE
         errori = []
         if tipologia_dest.tipo_etichetta.quantita < quantita:
             errori.append(
@@ -553,6 +570,11 @@ def associa_etichetta(request):
             errori.append(
                 f"Capsule '{tipologia_dest.tipo_capsula.nome}' insufficienti: "
                 f"servono {capsule_da_aggiungere}, disponibili {tipologia_dest.tipo_capsula.quantita}"
+            )
+        if tipologia_dest.tipo_cartone.quantita < cartoni_necessari:
+            errori.append(
+                f"Cartoni '{tipologia_dest.tipo_cartone.nome}' insufficienti: "
+                f"servono {cartoni_necessari}, disponibili {tipologia_dest.tipo_cartone.quantita}"
             )
         if errori:
             return Response({'errors': errori}, status=400)
@@ -577,6 +599,16 @@ def associa_etichetta(request):
                 quantita=capsule_da_aggiungere,
                 descrizione=f"Capsule '{tipologia_dest.tipo_capsula.nome}' applicate durante associa etichetta",
             )
+
+        # Scala cartoni della DESTINAZIONE
+        tipologia_dest.tipo_cartone.quantita -= cartoni_necessari
+        tipologia_dest.tipo_cartone.save(update_fields=['quantita'])
+        MovimentoMagazzino.objects.create(
+            tipo=MovimentoMagazzino.TipoMovimento.SCARICO,
+            categoria=MovimentoMagazzino.Categoria.CARTONE,
+            quantita=cartoni_necessari,
+            descrizione=f"Cartoni '{tipologia_dest.tipo_cartone.nome}' per bottiglie etichettate (origine: {tipologia_origine}, dest: {tipologia_dest})",
+        )
 
         # Scala dai lotti senza etichetta della ORIGINE (FIFO)
         rimanenti = quantita
@@ -628,6 +660,8 @@ def associa_etichetta(request):
                 'tipologia_dest_id': tipologia_dest.id,
                 'origine_capsula': origine_capsula,  # 'CON' o 'SENZA'
                 'parti_da_con_capsula': parti_da_con_capsula,
+                # Serve all'annullamento per rendere esattamente i cartoni presi.
+                'cartoni_necessari': cartoni_necessari,
             },
         )
 
@@ -819,15 +853,15 @@ def _annulla_crea_senza_etichetta(op):
         ha_capsula=con_capsula,
     ).first()
 
-    # Ripristina solo i materiali corrispondenti alle bottiglie ancora presenti
+    # Ripristina solo i materiali corrispondenti alle bottiglie ancora presenti.
+    # Nessun cartone da rendere: la creazione senza etichetta non ne consuma
+    # (il cartone si preleva più avanti, in associa_etichetta).
     quantita_da_ripristinare = min(lotto.quantita, quantita) if lotto else 0
     if quantita_da_ripristinare > 0:
-        # Usa il valore storico dei cartoni solo se si ripristina l'intera quantità originale
-        cartoni_override = op.dettagli.get('cartoni_necessari') if quantita_da_ripristinare == quantita else None
         _ripristina_materiali(
             tipologia, quantita_da_ripristinare,
             con_etichetta=False, con_capsula=con_capsula,
-            cartoni_override=cartoni_override,
+            cartoni_override=0,
         )
         if lotto.quantita <= quantita:
             lotto.delete()
@@ -931,6 +965,18 @@ def _annulla_associa_etichetta(op):
             categoria=MovimentoMagazzino.Categoria.CAPSULA,
             quantita=capsule_aggiunte,
             descrizione=f"Annullamento associa etichetta: ripristino {capsule_aggiunte} capsule",
+        )
+
+    # Ripristina i cartoni presi al momento dell'etichettatura.
+    cartoni_consumati = op.dettagli.get('cartoni_necessari', 0)
+    if cartoni_consumati > 0:
+        tipologia_dest.tipo_cartone.quantita += cartoni_consumati
+        tipologia_dest.tipo_cartone.save(update_fields=['quantita'])
+        MovimentoMagazzino.objects.create(
+            tipo=MovimentoMagazzino.TipoMovimento.ANNULLAMENTO,
+            categoria=MovimentoMagazzino.Categoria.CARTONE,
+            quantita=cartoni_consumati,
+            descrizione=f"Annullamento associa etichetta: ripristino {cartoni_consumati} cartoni '{tipologia_dest.tipo_cartone.nome}'",
         )
 
     # Sottrai dal lotto destinazione
@@ -1076,15 +1122,18 @@ def _ripristina_materiali(tipologia, quantita, con_etichetta=True, con_capsula=T
             descrizione=f"Ripristino {quantita} cestelli",
         )
 
-    # Ripristina cartoni
-    tipologia.tipo_cartone.quantita += cartoni
-    tipologia.tipo_cartone.save(update_fields=['quantita'])
-    MovimentoMagazzino.objects.create(
-        tipo=MovimentoMagazzino.TipoMovimento.ANNULLAMENTO,
-        categoria=MovimentoMagazzino.Categoria.CARTONE,
-        quantita=cartoni,
-        descrizione=f"Ripristino {cartoni} cartoni '{tipologia.tipo_cartone.nome}'",
-    )
+    # Ripristina cartoni.
+    # Può essere 0 quando si annulla una creazione senza etichetta: quelle non
+    # consumano cartoni, e un movimento a quantità zero sporcherebbe lo storico.
+    if cartoni > 0:
+        tipologia.tipo_cartone.quantita += cartoni
+        tipologia.tipo_cartone.save(update_fields=['quantita'])
+        MovimentoMagazzino.objects.create(
+            tipo=MovimentoMagazzino.TipoMovimento.ANNULLAMENTO,
+            categoria=MovimentoMagazzino.Categoria.CARTONE,
+            quantita=cartoni,
+            descrizione=f"Ripristino {cartoni} cartoni '{tipologia.tipo_cartone.nome}'",
+        )
 
 
 # ─── Rettifica magazzino (modifica assoluta con log) ──────────────────────

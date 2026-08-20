@@ -47,12 +47,17 @@ function MaterialPreview({ tipologie, tipId, qty, conEtichetta, conCapsula }) {
             <span className="font-semibold">{q}</span>
           </div>
         )}
-        <div className="flex justify-between p-2 rounded-lg bg-white">
-          <span className="text-bark-600">
-            Cartoni ({tip.tipo_cartone_nome}, {cartoneCap}/cad)
-          </span>
-          <span className="font-semibold">{cartoniNecessari}</span>
-        </div>
+        {/* I cartoni si prendono solo quando la bottiglia è finita: senza
+            etichetta non è ancora incartonabile e il cartone verrà scalato
+            più avanti, da "Associa etichetta". */}
+        {conEtichetta && (
+          <div className="flex justify-between p-2 rounded-lg bg-white">
+            <span className="text-bark-600">
+              Cartoni ({tip.tipo_cartone_nome}, {cartoneCap}/cad)
+            </span>
+            <span className="font-semibold">{cartoniNecessari}</span>
+          </div>
+        )}
         {tip.famiglia_is_spumante && tip.tipo_cestello_nome && (
           <div className="flex justify-between p-2 rounded-lg bg-white">
             <span className="text-bark-600">Cestelli ({tip.tipo_cestello_nome})</span>
@@ -60,6 +65,12 @@ function MaterialPreview({ tipologie, tipId, qty, conEtichetta, conCapsula }) {
           </div>
         )}
       </div>
+      {!conEtichetta && (
+        <p className="text-xs text-olive-700 bg-olive-50 px-2 py-1 rounded">
+          ℹ️ Nessun cartone scalato ora: verrà preso quando applicherai
+          l'etichetta con "Associa etichetta"
+        </p>
+      )}
     </div>
   );
 }
@@ -693,12 +704,20 @@ export default function Imbottigliamento() {
             const tipDest = tipologie.find(t => t.id === Number(formAssocia.tipologia_vino_destinazione_id));
             const q = Number(formAssocia.quantita) || 0;
             const capsuleNecessarie = formAssocia.origine_capsula === 'SENZA' ? q : 0;
+            // Il cartone si prende qui, non all'imbottigliamento: è ora che la
+            // bottiglia diventa finita e quindi incartonabile.
+            const capCartone = tipDest?.tipo_cartone_capacita || 1;
+            const cartoniNecessari = Math.ceil(q / capCartone);
             return (
               <div className="bg-bark-50 rounded-lg p-3 text-sm space-y-1.5">
                 <p className="font-semibold text-bark-700 text-xs uppercase tracking-wider">Riepilogo materiali da scalare</p>
                 <div className="flex justify-between">
                   <span className="text-bark-600">Etichette ({tipDest?.tipo_etichetta_nome})</span>
                   <span className="font-bold text-bark-900">{q.toLocaleString('it-IT')}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-bark-600">Cartoni ({tipDest?.tipo_cartone_nome}, {capCartone}/cad)</span>
+                  <span className="font-bold text-bark-900">{cartoniNecessari.toLocaleString('it-IT')}</span>
                 </div>
                 {capsuleNecessarie > 0 && (
                   <div className="flex justify-between">

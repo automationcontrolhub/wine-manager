@@ -2,13 +2,34 @@
 <html lang="it">
   <head>
   <meta charset="UTF-8" />
-  <link rel="icon" href='data:image/svg+xml,
+  <!-- Favicon della scheda browser: resta il calice. È dichiarata con type
+       esplicito così i browser la preferiscono ai PNG grandi qui sotto, che
+       servono solo per l'icona sulla home dei dispositivi mobili (a 16px il
+       crest NERI diventerebbe illeggibile). -->
+  <link rel="icon" type="image/svg+xml" href='data:image/svg+xml,
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
     <g transform="translate(-6,-6) scale(1.35)">
       <path fill="%238b1e2d" d="M20 8h24c0 12-4 20-12 24v12h8v4H24v-4h8V32C24 28 20 20 20 8z"/>
     </g>
   </svg>'>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- viewport-fit=cover è necessario perché env(safe-area-inset-*) restituisca
+       valori diversi da 0: senza, header e tab bar finirebbero sotto il notch
+       e sotto la barra gesti su iPhone. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#2f2019" />
+
+  <!-- Icona per "Aggiungi a Home".
+       iOS usa esclusivamente apple-touch-icon e ignora la favicon SVG qui sopra:
+       serve per forza un PNG, perché Safari non accetta SVG per questo scopo.
+       Android Chrome, in assenza di un manifest, ripiega sull'icona PNG più
+       grande dichiarata, da cui i due rel="icon" a 192 e 512.
+       Tutte e tre sono generate da public/logo1.png (vedi README). -->
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+  <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
+  <!-- Nome sotto l'icona sulla home, altrimenti userebbe il <title> per intero. -->
+  <meta name="apple-mobile-web-app-title" content="Vino Neri" />
+
   <title>Gestionale Vini Neri</title>
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
