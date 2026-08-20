@@ -1543,7 +1543,7 @@ class OrdineViewSet(viewsets.ModelViewSet):
         'righe_gadget__tipo_gadget',
     ).all()
     serializer_class = OrdineSerializer
-    filterset_fields = ['stato', 'cliente', 'agente', 'pacco_arrivato', 'fattura_pagata']
+    filterset_fields = ['stato', 'cliente', 'agente', 'pacco_spedito', 'pacco_arrivato', 'fattura_pagata']
 
     # ---- Create -----------------------------------------------------------
 
@@ -1577,6 +1577,7 @@ class OrdineViewSet(viewsets.ModelViewSet):
                 sconto_percentuale=d.get('sconto_percentuale') or Decimal('0'),
                 aliquota_iva=d.get('aliquota_iva') or Decimal('22'),
                 tracking_number=d.get('tracking_number') or '',
+                pacco_spedito=d.get('pacco_spedito') or False,
                 pacco_arrivato=d.get('pacco_arrivato') or False,
                 fattura_pagata=d.get('fattura_pagata') or False,
                 stato=Ordine.Stato.CONFERMATO,
@@ -1647,7 +1648,7 @@ class OrdineViewSet(viewsets.ModelViewSet):
                         return Response({'error': 'Agente non trovato'}, status=404)
 
             for campo in ['sconto_percentuale', 'aliquota_iva', 'tracking_number',
-                          'pacco_arrivato', 'fattura_pagata', 'note']:
+                          'pacco_spedito', 'pacco_arrivato', 'fattura_pagata', 'note']:
                 if campo in data:
                     setattr(ordine, campo, data[campo])
 

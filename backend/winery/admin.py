@@ -89,8 +89,8 @@ class RigaOrdineGadgetInline(admin.TabularInline):
 @admin.register(Ordine)
 class OrdineAdmin(admin.ModelAdmin):
     list_display = ['numero', 'data', 'cliente', 'agente', 'stato',
-                    'pacco_arrivato', 'fattura_pagata']
-    list_filter = ['stato', 'pacco_arrivato', 'fattura_pagata']
+                    'pacco_spedito', 'pacco_arrivato', 'fattura_pagata']
+    list_filter = ['stato', 'pacco_spedito', 'pacco_arrivato', 'fattura_pagata']
     search_fields = ['numero', 'cliente__nome', 'cliente__azienda', 'tracking_number']
     inlines = [RigaOrdineBottigliaInline, RigaOrdineGadgetInline]
     readonly_fields = ['numero', 'data', 'data_aggiornamento', 'data_annullamento']

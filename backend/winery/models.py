@@ -464,6 +464,9 @@ class Ordine(models.Model):
     )
 
     tracking_number = models.CharField(max_length=100, blank=True, default='')
+    # I due flag di spedizione restano indipendenti: si può segnare l'arrivo di
+    # un pacco consegnato a mano, mai "spedito" in senso stretto.
+    pacco_spedito = models.BooleanField(default=False)
     pacco_arrivato = models.BooleanField(default=False)
     fattura_pagata = models.BooleanField(default=False)
 

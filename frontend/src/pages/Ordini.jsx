@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import {
   ShoppingCart, Plus, Edit3, XCircle, Trash2, Eye, Truck, CheckCircle2,
   Receipt, Tag as TagIcon, Wine, Gift, User, UserCog, RefreshCcw, PackageCheck,
+  Send,
 } from 'lucide-react';
 import { useConfirm } from '../components/ConfirmDialog';
 import {
@@ -265,13 +266,22 @@ export default function Ordini() {
                       ) : (
                         <span className="text-xs text-bark-300">—</span>
                       )}
-                      <button onClick={() => handleQuickToggle(ord, 'pacco_arrivato')}
-                        title={ord.pacco_arrivato ? 'Pacco arrivato' : 'Pacco non arrivato'}
-                        className={`block mx-auto mt-1 p-1 rounded ${
-                          ord.pacco_arrivato ? 'text-olive-600' : 'text-bark-300 hover:text-bark-500'
-                        }`}>
-                        <PackageCheck className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center justify-center gap-1 mt-1">
+                        <button onClick={() => handleQuickToggle(ord, 'pacco_spedito')}
+                          title={ord.pacco_spedito ? 'Pacco spedito' : 'Pacco non spedito'}
+                          className={`p-1 rounded ${
+                            ord.pacco_spedito ? 'text-olive-600' : 'text-bark-300 hover:text-bark-500'
+                          }`}>
+                          <Send className="w-4 h-4" />
+                        </button>
+                        <button onClick={() => handleQuickToggle(ord, 'pacco_arrivato')}
+                          title={ord.pacco_arrivato ? 'Pacco arrivato' : 'Pacco non arrivato'}
+                          className={`p-1 rounded ${
+                            ord.pacco_arrivato ? 'text-olive-600' : 'text-bark-300 hover:text-bark-500'
+                          }`}>
+                          <PackageCheck className="w-4 h-4" />
+                        </button>
+                      </div>
                     </td>
                     <td className="table-cell text-center">
                       <button onClick={() => handleQuickToggle(ord, 'fattura_pagata')}
@@ -366,6 +376,7 @@ function OrdineForm({ editingOrdine, clientiList, agentiList, gadgetList, bottig
   const [sconto, setSconto] = useState(editingOrdine?.sconto_percentuale ?? '0');
   const [iva, setIva] = useState(editingOrdine?.aliquota_iva ?? '22');
   const [tracking, setTracking] = useState(editingOrdine?.tracking_number ?? '');
+  const [paccoSpedito, setPaccoSpedito] = useState(editingOrdine?.pacco_spedito ?? false);
   const [paccoArrivato, setPaccoArrivato] = useState(editingOrdine?.pacco_arrivato ?? false);
   const [fatturaPagata, setFatturaPagata] = useState(editingOrdine?.fattura_pagata ?? false);
   const [note, setNote] = useState(editingOrdine?.note ?? '');
@@ -537,6 +548,7 @@ function OrdineForm({ editingOrdine, clientiList, agentiList, gadgetList, bottig
         sconto_percentuale: scontoNum,
         aliquota_iva: ivaNum,
         tracking_number: tracking,
+        pacco_spedito: paccoSpedito,
         pacco_arrivato: paccoArrivato,
         fattura_pagata: fatturaPagata,
         note,
@@ -782,6 +794,11 @@ function OrdineForm({ editingOrdine, clientiList, agentiList, gadgetList, bottig
               </div>
               <label className="flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" className="w-4 h-4 accent-wine-600"
+                  checked={paccoSpedito} onChange={e => setPaccoSpedito(e.target.checked)} />
+                <span className="text-sm text-bark-700 font-semibold">Pacco spedito</span>
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" className="w-4 h-4 accent-wine-600"
                   checked={paccoArrivato} onChange={e => setPaccoArrivato(e.target.checked)} />
                 <span className="text-sm text-bark-700 font-semibold">Pacco arrivato</span>
               </label>
@@ -806,7 +823,7 @@ function OrdineForm({ editingOrdine, clientiList, agentiList, gadgetList, bottig
           <h3 className="text-sm font-bold uppercase tracking-wider text-bark-500 mb-3">Riepilogo Totali</h3>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
             <div>
-              <p className="text-xs text-bark-500">Imponibile lordo</p>
+              <p className="text-xs text-bark-500">Imponibile</p>
               <p className="font-display font-bold text-bark-800">{fmtCurrency(imponibileLordo)}</p>
             </div>
             <div>
@@ -856,6 +873,11 @@ function OrdineDettaglioModal({ ordine, onClose }) {
           <span className={`badge ${STATO_BADGE[ordine.stato] || 'badge-amber'}`}>
             {ordine.stato_display || ordine.stato}
           </span>
+          {ordine.pacco_spedito && (
+            <span className="badge bg-olive-100 text-olive-800 border border-olive-200 inline-flex items-center gap-1">
+              <Send className="w-3 h-3" /> Pacco spedito
+            </span>
+          )}
           {ordine.pacco_arrivato && (
             <span className="badge bg-olive-100 text-olive-800 border border-olive-200 inline-flex items-center gap-1">
               <PackageCheck className="w-3 h-3" /> Pacco arrivato
@@ -949,7 +971,7 @@ function OrdineDettaglioModal({ ordine, onClose }) {
         <div className="bg-gradient-to-br from-bark-50 to-wine-50/50 rounded-xl p-5 border border-bark-100">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
             <div>
-              <p className="text-xs text-bark-500">Imponibile lordo</p>
+              <p className="text-xs text-bark-500">Imponibile</p>
               <p className="font-display font-bold text-bark-800">{fmtCurrency(ordine.imponibile_lordo)}</p>
             </div>
             <div>

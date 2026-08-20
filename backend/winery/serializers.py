@@ -361,7 +361,7 @@ class OrdineSerializer(serializers.ModelSerializer):
             'cliente', 'cliente_label', 'cliente_dati',
             'agente', 'agente_label', 'agente_dati',
             'sconto_percentuale', 'aliquota_iva',
-            'tracking_number', 'pacco_arrivato', 'fattura_pagata',
+            'tracking_number', 'pacco_spedito', 'pacco_arrivato', 'fattura_pagata',
             'stato', 'stato_display', 'data_annullamento', 'note',
             'righe_bottiglie', 'righe_gadget',
             'imponibile_lordo', 'importo_sconto', 'imponibile_netto',
@@ -398,6 +398,7 @@ class OrdineCreateSerializer(serializers.Serializer):
         min_value=Decimal('0'), default=Decimal('22'),
     )
     tracking_number = serializers.CharField(max_length=100, required=False, allow_blank=True, default='')
+    pacco_spedito = serializers.BooleanField(default=False)
     pacco_arrivato = serializers.BooleanField(default=False)
     fattura_pagata = serializers.BooleanField(default=False)
     note = serializers.CharField(required=False, allow_blank=True, default='')
