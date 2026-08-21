@@ -88,7 +88,14 @@ titolo "Immagini Docker"
 
 # Due canali, stesse immagini. Il pacchetto ha la precedenza: se l'archivio c'è,
 # non ha senso scaricare da internet ciò che si ha già su disco.
-archivio=$(ls images/*.tar.gz 2>/dev/null | head -n 1)
+#
+# Cercato con una glob e non con 'ls': senza la cartella images/ — il caso
+# normale quando si parte da una clone — 'ls' esce con errore, e sotto
+# 'set -e' ucciderebbe lo script proprio prima del ramo che scarica.
+archivio=""
+for f in images/*.tar.gz; do
+    if [ -f "$f" ]; then archivio="$f"; break; fi
+done
 
 if [ -n "$archivio" ]; then
     echo "Carico da $archivio (può richiedere qualche minuto)..."

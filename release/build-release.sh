@@ -21,8 +21,14 @@
 #   PACCHETTO=0 REGISTRY=ghcr.io/automationcontrolhub/ ./release/build-release.sh 1.0.0
 #       solo registry, senza generare il tar (più veloce, ~350 MB in meno)
 #
+#   PACCHETTO=minimo REGISTRY=ghcr.io/automationcontrolhub/ ./release/build-release.sh 1.0.0
+#       installer da ~30 KB: solo i file di configurazione, immagini dal
+#       registry. È quello che si consegna al cliente — nessun sorgente dentro.
+#
+# PACCHETTO: 0 = nessuno | 1 = completo con immagini | minimo = solo installer
+#
 # Default: versione 1.0.0, destinazione ../vinomanager-dist,
-#          pacchetto sì, push no.
+#          pacchetto completo, push no.
 
 set -euo pipefail
 
@@ -32,7 +38,13 @@ DESTINAZIONE="${2:-$(dirname "$PROGETTO")/vinomanager-dist}"
 REGISTRY="${REGISTRY:-}"
 PACCHETTO="${PACCHETTO:-1}"
 
-BUNDLE="$DESTINAZIONE/vinomanager-$VERSIONE"
+# Il nome distingue le due varianti: consegnare per sbaglio quella sbagliata
+# si scopre solo sul posto, quando il cliente lancia l'installazione.
+if [ "$PACCHETTO" = "minimo" ]; then
+    BUNDLE="$DESTINAZIONE/vinomanager-$VERSIONE-installer"
+else
+    BUNDLE="$DESTINAZIONE/vinomanager-$VERSIONE"
+fi
 
 # Immagini di base: versione fissata qui, non "latest", altrimenti la stessa
 # release ricostruita fra sei mesi conterrebbe altro.
@@ -42,9 +54,21 @@ titolo() { printf '\n\033[1m── %s\033[0m\n' "$*"; }
 verde()  { printf '\033[32m%s\033[0m\n' "$*"; }
 rosso()  { printf '\033[31m%s\033[0m\n' "$*"; }
 
-if [ -z "$REGISTRY" ] && [ "$PACCHETTO" != "1" ]; then
+if [ -z "$REGISTRY" ] && [ "$PACCHETTO" = "0" ]; then
     rosso "Né registry né pacchetto: non produrrei niente. Imposta REGISTRY, oppure PACCHETTO=1."
     exit 1
+fi
+
+case "$PACCHETTO" in
+    0|1|minimo) ;;
+    *) rosso "PACCHETTO='$PACCHETTO' non riconosciuto. Valori ammessi: 0, 1, minimo."; exit 1 ;;
+esac
+
+# Un installer minimo che punta a immagini mai pubblicate è inutilizzabile, e
+# il cliente lo scopre solo davanti al server. Meglio dirlo adesso.
+if [ "$PACCHETTO" = "minimo" ] && [ -z "$REGISTRY" ]; then
+    giallo() { printf '\033[33m%s\033[0m\n' "$*"; }
+    giallo "ATTENZIONE: installer minimo senza push. Assicurati che le immagini $VERSIONE siano già sul registry."
 fi
 
 titolo "VinoManager $VERSIONE"
@@ -98,17 +122,20 @@ if [ -n "$REGISTRY" ]; then
     verde "Pubblicate 3 immagini su $REGISTRY"
 fi
 
-if [ "$PACCHETTO" != "1" ]; then
+if [ "$PACCHETTO" = "0" ]; then
     echo
     verde "Fatto. Per installare da registry: clona il repo, compila .env, ./install.sh"
     exit 0
 fi
 
 # ── 3. Struttura del pacchetto ───────────────────────────────────────────────
+# Da qui in poi si costruisce ciò che va consegnato al cliente. In entrambe le
+# varianti contiene SOLO i file di configurazione: i sorgenti restano nostri,
+# l'applicazione vive dentro le immagini.
 titolo "Assemblaggio pacchetto → $BUNDLE"
 
 rm -rf "$BUNDLE"
-mkdir -p "$BUNDLE/images" "$BUNDLE/nginx/certs" "$BUNDLE/backup"
+mkdir -p "$BUNDLE/nginx/certs" "$BUNDLE/backup"
 
 # Gli stessi file che servono il repo clonato, senza copie divergenti. Nel
 # pacchetto il compose prende il nome di default, così basta 'docker compose'.
@@ -118,13 +145,20 @@ cp "$PROGETTO/nginx/nginx.conf"           "$BUNDLE/nginx/"
 cp "$PROGETTO/release/LEGGIMI.md"         "$BUNDLE/"
 chmod +x "$BUNDLE/install.sh"
 
-# Due sostituzioni nel template:
-#  - la versione, perché il compose non punti a un tag inesistente;
-#  - IMAGE_PREFIX svuotato: nel pacchetto le immagini stanno in images/, e
-#    andarle a cercare su GHCR vanificherebbe il senso di un pacchetto offline.
-sed -e "s|^VINOMANAGER_VERSION=.*|VINOMANAGER_VERSION=$VERSIONE|" \
-    -e "s|^IMAGE_PREFIX=.*|IMAGE_PREFIX=|" \
-    "$PROGETTO/.env.release.example" > "$BUNDLE/.env.example"
+# La versione va fissata sempre, perché il compose non punti a un tag
+# inesistente. IMAGE_PREFIX invece dipende da dove il cliente prenderà le
+# immagini, ed è l'unica differenza fra le due varianti del pacchetto.
+if [ "$PACCHETTO" = "minimo" ]; then
+    # Le immagini arrivano dal registry: il prefisso resta quello del template.
+    sed -e "s|^VINOMANAGER_VERSION=.*|VINOMANAGER_VERSION=$VERSIONE|" \
+        "$PROGETTO/.env.release.example" > "$BUNDLE/.env.example"
+else
+    # Le immagini sono in images/: cercarle su GHCR vanificherebbe il senso
+    # di un pacchetto pensato per macchine senza accesso al registry.
+    sed -e "s|^VINOMANAGER_VERSION=.*|VINOMANAGER_VERSION=$VERSIONE|" \
+        -e "s|^IMAGE_PREFIX=.*|IMAGE_PREFIX=|" \
+        "$PROGETTO/.env.release.example" > "$BUNDLE/.env.example"
+fi
 
 # Segnaposto: senza questi percorsi Docker monterebbe directory vuote al loro
 # posto, e i container fallirebbero con errori che non spiegano la causa.
@@ -132,11 +166,16 @@ touch "$BUNDLE/backup/rclone.conf"
 touch "$BUNDLE/nginx/certs/.gitkeep"
 
 # ── 4. Congelamento delle immagini ───────────────────────────────────────────
-titolo "Esportazione immagini (docker save)"
+if [ "$PACCHETTO" = "minimo" ]; then
+    echo "Variante minima: nessuna immagine inclusa, verranno scaricate da $REGISTRY"
+else
+    titolo "Esportazione immagini (docker save)"
+    mkdir -p "$BUNDLE/images"
 
-# Un solo save per tutte: i layer condivisi (python:3.12-slim fra backend e
-# backup, alpine fra nginx e frontend) finiscono nell'archivio una volta sola.
-docker save "${IMMAGINI[@]}" | gzip -1 > "$BUNDLE/images/vinomanager-$VERSIONE-images.tar.gz"
+    # Un solo save per tutte: i layer condivisi (python:3.12-slim fra backend e
+    # backup, alpine fra nginx e frontend) finiscono nell'archivio una volta sola.
+    docker save "${IMMAGINI[@]}" | gzip -1 > "$BUNDLE/images/vinomanager-$VERSIONE-images.tar.gz"
+fi
 
 # ── 5. Manifesto: cosa c'è esattamente dentro ────────────────────────────────
 {
@@ -145,7 +184,13 @@ docker save "${IMMAGINI[@]}" | gzip -1 > "$BUNDLE/images/vinomanager-$VERSIONE-i
     echo "Sorgente: commit $(git -C "$PROGETTO" rev-parse --short HEAD 2>/dev/null || echo 'n/d')"
     if [ -n "$REGISTRY" ]; then echo "Pubblicato anche su: $REGISTRY"; fi
     echo
-    echo "Immagini incluse (ID = contenuto esatto, verificabile con 'docker images'):"
+    if [ "$PACCHETTO" = "minimo" ]; then
+        echo "Variante: INSTALLER (le immagini si scaricano dal registry)"
+    else
+        echo "Variante: COMPLETA (le immagini sono in images/, nessuna rete necessaria)"
+    fi
+    echo
+    echo "Immagini (ID = contenuto esatto, verificabile con 'docker images'):"
     for img in "${IMMAGINI[@]}"; do
         printf '  %-40s %s\n' "$img" "$(docker image inspect --format '{{.Id}}' "$img")"
     done
@@ -154,10 +199,11 @@ docker save "${IMMAGINI[@]}" | gzip -1 > "$BUNDLE/images/vinomanager-$VERSIONE-i
 # ── 6. Archivio finale ───────────────────────────────────────────────────────
 titolo "Archivio finale"
 
-tar -czf "$DESTINAZIONE/vinomanager-$VERSIONE.tar.gz" -C "$DESTINAZIONE" "vinomanager-$VERSIONE"
+NOME=$(basename "$BUNDLE")
+tar -czf "$DESTINAZIONE/$NOME.tar.gz" -C "$DESTINAZIONE" "$NOME"
 
 verde "Cartella pronta:  $BUNDLE"
-verde "Archivio pronto:  $DESTINAZIONE/vinomanager-$VERSIONE.tar.gz ($(du -h "$DESTINAZIONE/vinomanager-$VERSIONE.tar.gz" | cut -f1))"
+verde "Archivio pronto:  $DESTINAZIONE/$NOME.tar.gz ($(du -h "$DESTINAZIONE/$NOME.tar.gz" | cut -f1))"
 echo
 echo "Per provarlo:"
 echo "    cd $BUNDLE && ./install.sh"
