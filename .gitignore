@@ -3,6 +3,9 @@
 .env
 *.env
 
+# Token di accesso a Google Drive per i backup
+backup/rclone.conf
+
 # Python
 __pycache__/
 *.py[cod]

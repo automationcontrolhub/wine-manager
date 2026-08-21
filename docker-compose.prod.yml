@@ -112,12 +112,18 @@ services:
       DB_NAME:            ${POSTGRES_DB}
       DB_USER:            ${POSTGRES_USER}
       DB_PASSWORD:        ${POSTGRES_PASSWORD}
+      # Destinazione del dump: Google Drive via rclone (vedi BACKUP.md)
+      DRIVE_REMOTE:       ${DRIVE_REMOTE:-drive}
+      DRIVE_FOLDER:       ${DRIVE_FOLDER:-}
+      # Gmail ora serve solo per la notifica di esito, non più per l'allegato
       GMAIL_USER:         ${GMAIL_USER}
       GMAIL_PASSWORD:     ${GMAIL_PASSWORD}
       BACKUP_EMAIL:       ${BACKUP_EMAIL}
       BACKUP_KEEP_DAYS:   ${BACKUP_KEEP_DAYS:-7}
     volumes:
       - backup_data:/backups
+      # Contiene il token di accesso al Drive: sola lettura, ed è in .gitignore
+      - ./backup/rclone.conf:/config/rclone.conf:ro
     depends_on:
       db:
         condition: service_healthy
