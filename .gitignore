@@ -6,6 +6,12 @@
 # Token di accesso a Google Drive per i backup
 backup/rclone.conf
 
+# Pacchetti di release: centinaia di MB di immagini Docker. Vanno pubblicati
+# come asset di una GitHub Release, mai committati — in git resterebbero nella
+# storia del repo per sempre, e oltre i 100 MB GitHub li rifiuta.
+vinomanager-dist/
+*.tar.gz
+
 # Python
 __pycache__/
 *.py[cod]
