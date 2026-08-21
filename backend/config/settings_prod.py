@@ -55,10 +55,15 @@ USE_X_FORWARDED_HOST = True
 # CSRF_COOKIE_SECURE = True
 # SECURE_HSTS_SECONDS = 31536000
 
-# ─── REST Framework (disabilita CSRF su API in single-user) ───────────────
+# ─── REST Framework ───────────────────────────────────────────────────────
+# Le API sono accessibili solo a sessione aperta (login della web app).
+# SessionAuthentication impone anche il controllo CSRF sulle scritture: il
+# frontend rimanda il cookie csrftoken nell'header X-CSRFToken.
 REST_FRAMEWORK = {
-    'DEFAULT_AUTHENTICATION_CLASSES': [],
-    'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.AllowAny'],
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework.authentication.SessionAuthentication',
+    ],
+    'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],
     'DEFAULT_FILTER_BACKENDS': ['django_filters.rest_framework.DjangoFilterBackend'],
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 50,

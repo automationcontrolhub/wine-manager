@@ -73,14 +73,30 @@ if not DEBUG:
         o.strip() for o in os.environ.get('CORS_ALLOWED_ORIGINS', '').split(',') if o.strip()
     ]
 
+# Il login è a sessione: il cookie deve viaggiare anche quando il frontend gira
+# su una porta diversa dal backend (dev server Vite su :5173).
+CORS_ALLOW_CREDENTIALS = True
+
+# Django confronta l'header Origin con l'host della richiesta, porta compresa:
+# senza queste origini le POST dal dev server fallirebbero con "CSRF verification failed".
+CSRF_TRUSTED_ORIGINS = [
+    o.strip()
+    for o in os.environ.get(
+        'CSRF_TRUSTED_ORIGINS',
+        'http://localhost:5173,http://127.0.0.1:5173,http://localhost:8000,http://127.0.0.1:8000',
+    ).split(',')
+    if o.strip()
+]
+
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
         'rest_framework.authentication.SessionAuthentication',
         'rest_framework.authentication.BasicAuthentication',
     ],
     'DEFAULT_PERMISSION_CLASSES': [
-        # TODO: cambiare in IsAuthenticated quando si implementa il login nel frontend
-        'rest_framework.permissions.AllowAny',
+        # Tutte le API richiedono il login; le eccezioni pubbliche
+        # (auth/me, auth/login, auth/logout) sono marcate con @permission_classes.
+        'rest_framework.permissions.IsAuthenticated',
     ],
     'DEFAULT_FILTER_BACKENDS': ['django_filters.rest_framework.DjangoFilterBackend'],
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',

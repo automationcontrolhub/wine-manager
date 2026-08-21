@@ -1,6 +1,7 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from . import views
+from . import auth_views
 from . import dashboard_ordini as dord
 
 router = DefaultRouter()
@@ -27,6 +28,12 @@ router.register(r'citta', views.CittaViewSet, basename='citta')
 
 urlpatterns = [
     path('', include(router.urls)),
+
+    # ─── Autenticazione (uniche rotte pubbliche) ──────────────────────
+    path('auth/me/', auth_views.me),
+    path('auth/login/', auth_views.login_view),
+    path('auth/logout/', auth_views.logout_view),
+
     path('dashboard/', views.dashboard),
     path('aggiunta-vino/', views.aggiunta_vino),
     path('carico-magazzino/', views.carico_magazzino),

@@ -4,10 +4,13 @@ import { Toaster } from 'react-hot-toast';
 import {
   LayoutDashboard, Warehouse, Package, Settings,
   ChevronLeft, ChevronRight, ShoppingCart, BarChart3,
+  LogOut, UserRound, Loader2,
 } from 'lucide-react';
-import { ConfirmProvider } from './components/ConfirmDialog';
+import { ConfirmProvider, useConfirm } from './components/ConfirmDialog';
+import { AuthProvider, useAuth } from './auth/AuthContext';
 import MobileApp from './mobile/MobileApp';
 import { isMobileDevice } from './utils/device';
+import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Magazzino from './pages/Magazzino';
 import Imbottigliamento from './pages/Imbottigliamento';
@@ -25,6 +28,19 @@ const navItems = [
 ];
 
 function Sidebar({ collapsed, setCollapsed }) {
+  const { user, logout } = useAuth();
+  const confirm = useConfirm();
+
+  const handleLogout = async () => {
+    const ok = await confirm({
+      title: 'Uscire dal gestionale?',
+      message: 'Per rientrare servirà inserire di nuovo username e password.',
+      confirmLabel: 'Esci',
+      variant: 'warning',
+    });
+    if (ok) logout();
+  };
+
   return (
     <aside className={`fixed left-0 top-0 h-full bg-bark-950 text-bark-100 z-30 
       transition-all duration-300 flex flex-col ${collapsed ? 'w-[72px]' : 'w-64'}`}>
@@ -59,6 +75,41 @@ function Sidebar({ collapsed, setCollapsed }) {
           </NavLink>
         ))}
       </nav>
+
+      {/* Utente collegato */}
+      <div className="px-3 py-3 border-t border-bark-800/50">
+        {collapsed ? (
+          <button
+            onClick={handleLogout}
+            title={`Esci (${user?.username})`}
+            className="flex w-full items-center justify-center py-2 rounded-lg
+                       text-bark-400 hover:bg-bark-800/60 hover:text-wine-300 transition-colors"
+          >
+            <LogOut className="w-5 h-5" />
+          </button>
+        ) : (
+          <div className="flex items-center gap-2.5">
+            <div className="flex w-8 h-8 shrink-0 items-center justify-center rounded-full
+                            bg-wine-700/30 text-wine-300">
+              <UserRound className="w-4 h-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold text-bark-200">{user?.username}</p>
+              <p className="text-[0.6875rem] text-bark-500">
+                {user?.is_superuser ? 'Amministratore' : 'Utente'}
+              </p>
+            </div>
+            <button
+              onClick={handleLogout}
+              title="Esci"
+              className="p-1.5 rounded-lg text-bark-400 hover:bg-bark-800/60
+                         hover:text-wine-300 transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* Collapse toggle */}
       <button
@@ -97,27 +148,51 @@ function DesktopApp() {
   );
 }
 
+/** Attesa della verifica della sessione all'avvio (una frazione di secondo). */
+function Avvio() {
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[#faf8f5]">
+      <img src="/logo1.png" alt="" className="w-14 h-14 rounded-xl shadow-sm" />
+      <Loader2 className="w-5 h-5 text-bark-400 animate-spin" />
+    </div>
+  );
+}
+
+/**
+ * Decide cosa mostrare in base alla sessione: senza login non viene montata
+ * nessuna pagina del gestionale (e comunque le API risponderebbero 403).
+ */
+function AppAutenticata({ mobile }) {
+  const { user, loading } = useAuth();
+
+  if (loading) return <Avvio />;
+  if (!user) return <Login />;
+  return mobile ? <MobileApp /> : <DesktopApp />;
+}
+
 export default function App() {
   // Calcolato una sola volta: il tipo di dispositivo non cambia in corsa.
   const mobile = React.useMemo(() => isMobileDevice(), []);
 
   return (
     <BrowserRouter>
-      <ConfirmProvider>
-        <Toaster
-          position={mobile ? 'top-center' : 'top-right'}
-          toastOptions={{
-            duration: 3000,
-            style: {
-              fontFamily: '"Source Sans 3", sans-serif',
-              borderRadius: '10px',
-              background: '#2f2019',
-              color: '#faf8f5',
-            },
-          }}
-        />
-        {mobile ? <MobileApp /> : <DesktopApp />}
-      </ConfirmProvider>
+      <AuthProvider>
+        <ConfirmProvider>
+          <Toaster
+            position={mobile ? 'top-center' : 'top-right'}
+            toastOptions={{
+              duration: 3000,
+              style: {
+                fontFamily: '"Source Sans 3", sans-serif',
+                borderRadius: '10px',
+                background: '#2f2019',
+                color: '#faf8f5',
+              },
+            }}
+          />
+          <AppAutenticata mobile={mobile} />
+        </ConfirmProvider>
+      </AuthProvider>
     </BrowserRouter>
   );
 }

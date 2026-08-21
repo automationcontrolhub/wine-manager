@@ -1,0 +1,29 @@
+# ── Fine riga ────────────────────────────────────────────────────────────────
+#
+# Git su Windows converte per default i file di testo in CRLF al checkout.
+# Per il codice non cambia niente, ma questi file finiscono DENTRO container
+# Linux, dove un "\r" in coda a ogni riga non è invisibile: è un carattere.
+#
+# I sintomi sono sgradevoli perché non nominano mai la causa:
+#   - .env      → POSTGRES_PASSWORD contiene un \r finale, e l'autenticazione
+#                 al database fallisce con "password authentication failed",
+#                 mentre la password sullo schermo sembra identica
+#   - crontab   → cron ignora la riga in silenzio: il backup notturno non parte
+#                 e non lo dice a nessuno
+#   - *.sh      → "bad interpreter: /bin/sh^M", con l'entrypoint che non parte
+#
+# Forzarli a LF costa una riga e toglie di mezzo un'intera categoria di guasti.
+
+* text=auto
+
+*.sh            text eol=lf
+entrypoint.sh   text eol=lf
+crontab         text eol=lf
+*.conf          text eol=lf
+.env*           text eol=lf
+Dockerfile*     text eol=lf
+*.yml           text eol=lf
+*.yaml          text eol=lf
+
+# Script PowerShell: gira su Windows, resta CRLF
+*.ps1           text eol=crlf

@@ -18,8 +18,9 @@ nano .env          # compila SECRET_KEY e POSTGRES_PASSWORD
 `install.sh` carica le immagini, avvia i servizi e aspetta che l'applicazione
 risponda. Al termine stampa l'indirizzo, di norma <http://localhost:8090>.
 
-Primo accesso: utente `admin`, password `admin`. **Cambiala subito** da
-`/admin/` → Utenti → admin.
+All'apertura l'applicazione chiede username e password: utente `admin`,
+password `admin`. **Cambiala subito** da `/admin/` → Utenti → admin: sono le
+stesse credenziali, quindi la nuova password vale anche per il gestionale.
 
 Rilanciare `./install.sh` su un'installazione già avviata è sicuro: aggiorna i
 container senza toccare i dati.

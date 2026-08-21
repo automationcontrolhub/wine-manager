@@ -186,11 +186,13 @@ Apri il browser (Chrome, Firefox, Safari, Edge) e vai a:
 http://localhost:5173
 ```
 
-Vedrai la **Dashboard** di VinoManager.
+Comparirà la schermata di **accesso**: inserisci `admin` / `admin` (vedi sotto)
+e arriverai alla **Dashboard** di VinoManager.
 
 ### 2. Credenziali Amministratore
 
-Per accedere al pannello di amministrazione Django (opzionale, per utenti avanzati):
+Sono le stesse per la web app e per il pannello di amministrazione Django
+(quest'ultimo opzionale, per utenti avanzati):
 
 - URL: `http://localhost:8000/admin/`
 - **Username**: `admin`

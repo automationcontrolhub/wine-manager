@@ -1,9 +1,11 @@
 import React, { useRef } from 'react';
 import { Routes, Route, NavLink, Navigate } from 'react-router-dom';
-import { LayoutDashboard, BarChart3 } from 'lucide-react';
+import { LayoutDashboard, BarChart3, LogOut } from 'lucide-react';
 
 import Dashboard from '../pages/Dashboard';
 import DashboardOrdini from '../pages/DashboardOrdini';
+import { useAuth } from '../auth/AuthContext';
+import { useConfirm } from '../components/ConfirmDialog';
 import { useTableCards } from './useTableCards';
 
 /**
@@ -20,6 +22,18 @@ const tabs = [
 export default function MobileApp() {
   const content = useRef(null);
   useTableCards(content);
+  const { user, logout } = useAuth();
+  const confirm = useConfirm();
+
+  const handleLogout = async () => {
+    const ok = await confirm({
+      title: 'Uscire dal gestionale?',
+      message: 'Per rientrare servirà inserire di nuovo username e password.',
+      confirmLabel: 'Esci',
+      variant: 'warning',
+    });
+    if (ok) logout();
+  };
 
   return (
     <div className="mobile-shell flex min-h-screen flex-col bg-[#faf8f5]">
@@ -28,6 +42,14 @@ export default function MobileApp() {
         <span className="font-display text-base font-bold tracking-tight text-white">
           Vino Neri
         </span>
+        <button
+          onClick={handleLogout}
+          title={`Esci (${user?.username})`}
+          className="ml-auto -mr-1.5 rounded-lg p-2 text-bark-400 transition-colors
+                     hover:bg-bark-800/60 hover:text-wine-300"
+        >
+          <LogOut className="h-5 w-5" />
+        </button>
       </header>
 
       <main ref={content} className="mobile-content flex-1">

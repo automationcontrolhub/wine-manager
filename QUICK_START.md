@@ -18,9 +18,9 @@ http://localhost:5173
 
 ## Accessi
 
-- **Frontend**: http://localhost:5173
-- **Admin Django**: http://localhost:8000/admin/ (admin/admin)
-- **API**: http://localhost:8000/api/
+- **Frontend**: http://localhost:5173 — login `admin` / `admin`
+- **Admin Django**: http://localhost:8000/admin/ (stesse credenziali)
+- **API**: http://localhost:8000/api/ (solo a sessione aperta)
 
 ## Workflow Base
 

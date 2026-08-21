@@ -136,6 +136,18 @@ docker compose -f docker-compose.prod.yml logs -f backend
 
 ## 6. Credenziali admin
 
+Sono le stesse per la web app e per il pannello `/admin/`: il gestionale apre
+una sessione Django, quindi cambiare la password da `/admin/` la cambia anche
+per il login dell'applicazione.
+
+> Le API rifiutano ogni richiesta senza sessione. Il controllo CSRF di Django
+> confronta l'header `Origin` del browser con l'indirizzo su cui l'app è
+> raggiunta: Nginx inoltra `Host` e protocollo originali (`$http_host`,
+> `X-Forwarded-Proto`), perciò funziona con qualunque dominio o porta senza
+> configurazione aggiuntiva, purché il dominio sia in `ALLOWED_HOSTS`. Se un
+> proxy davanti a Nginx non inoltra quegli header, aggiungi l'indirizzo
+> pubblico a `CSRF_TRUSTED_ORIGINS` in `.env.prod`.
+
 Le credenziali del pannello `/admin/` sono quelle impostate in `.env.prod`:
 
 ```

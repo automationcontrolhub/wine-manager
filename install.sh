@@ -116,6 +116,42 @@ titolo "Avvio dei servizi"
 
 "${COMPOSE[@]}" up -d
 
+# ── 7. La password del .env corrisponde a quella del volume? ─────────────────
+# Postgres fissa la password alla PRIMA inizializzazione del volume dati e poi
+# la conserva: modificarla nel .env, o reinstallare sopra volumi rimasti da
+# un'installazione precedente, non la aggiorna.
+#
+# Senza questo controllo il sintomo è il backend che ripete "DB non ancora
+# disponibile" per minuti, mentre il database è in salute e sta semplicemente
+# rifiutando le credenziali. È un messaggio che manda a cercare nel posto
+# sbagliato, e vale la pena spendere dieci secondi per non produrlo.
+echo
+echo "Verifico l'accesso al database..."
+
+for _ in $(seq 1 30); do
+    [ "$("${COMPOSE[@]}" ps --format '{{.Health}}' db 2>/dev/null)" = "healthy" ] && break
+    sleep 2
+done
+
+if ! "${COMPOSE[@]}" exec -T -e PGPASSWORD="$(leggi_env POSTGRES_PASSWORD)" db \
+        psql -U "$(leggi_env POSTGRES_USER)" -d "$(leggi_env POSTGRES_DB)" \
+        -c 'SELECT 1' >/dev/null 2>&1; then
+    rosso "ERRORE: il database rifiuta la password che sta in .env."
+    echo
+    echo "Il volume dati contiene già un database, inizializzato con una password"
+    echo "diversa da quella attuale. Postgres non la aggiorna da solo."
+    echo
+    echo "Se conosci la password originale, rimettila in .env (POSTGRES_PASSWORD)"
+    echo "e rilancia: è la strada che conserva i dati."
+    echo
+    echo "Se invece quei dati sono da buttare, azzera tutto con:"
+    echo "    ${COMPOSE[*]} down -v"
+    giallo "     ...attenzione: -v CANCELLA il database, in modo definitivo."
+    exit 1
+fi
+
+verde "Accesso al database confermato"
+
 echo
 echo "Attendo che l'applicazione risponda (il primo avvio crea il database)..."
 

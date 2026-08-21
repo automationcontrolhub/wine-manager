@@ -84,9 +84,17 @@ Vai su **Imbottigliamento** e scegli la modalità più adatta.
 
 ## Accessi
 
-- **Frontend**: http://localhost:5173
-- **Admin Django**: http://localhost:8000/admin/ (user: `admin`, pass: `admin`)
+- **Frontend**: http://localhost:5173 (user: `admin`, pass: `admin`)
+- **Admin Django**: http://localhost:8000/admin/ (stesse credenziali)
 - **API**: http://localhost:8000/api/
+
+La web app chiede username e password all'apertura: sono quelle del superuser
+del database, le stesse di `/admin/`. Cambiando la password da `/admin/` →
+Utenti → admin cambia anche l'accesso al gestionale.
+
+Le API rispondono `403` senza sessione. Le uniche rotte pubbliche sono
+`/api/auth/me/` (stato della sessione, usata anche come healthcheck),
+`/api/auth/login/` e `/api/auth/logout/`.
 
 ⚠️ **Cambia la password admin prima di usare in produzione!**
 

@@ -5,7 +5,49 @@ const API_BASE = import.meta.env.VITE_API_URL || '/api';
 const api = axios.create({
   baseURL: API_BASE,
   headers: { 'Content-Type': 'application/json' },
+  // Login a sessione: senza questo il cookie sessionid non partirebbe quando
+  // frontend e backend stanno su porte diverse (dev server Vite).
+  withCredentials: true,
+  // Django vuole il token CSRF in X-CSRFToken; withXSRFToken forza axios ad
+  // aggiungerlo anche quando la chiamata è cross-origin (di nuovo: dev server).
+  withXSRFToken: true,
+  xsrfCookieName: 'csrftoken',
+  xsrfHeaderName: 'X-CSRFToken',
 });
+
+// ─── Sessione scaduta ────────────────────────────────────────────────────
+// AuthProvider registra qui la sua reazione al 401/403: qualunque chiamata
+// respinta dal backend riporta l'utente alla schermata di accesso, senza che
+// ogni pagina debba gestire il caso.
+
+let onUnauthorized = null;
+
+export const setUnauthorizedHandler = (handler) => {
+  onUnauthorized = handler;
+};
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error.response?.status;
+    const url = error.config?.url || '';
+    // Le rotte /auth/ si gestiscono da sole: un 401 sul login è una password
+    // sbagliata, non una sessione scaduta.
+    if ((status === 401 || status === 403) && !url.includes('/auth/')) {
+      onUnauthorized?.();
+    }
+    return Promise.reject(error);
+  },
+);
+
+// ─── Autenticazione ──────────────────────────────────────────────────────
+
+export const auth = {
+  me: () => api.get('/auth/me/').then(r => r.data),
+  login: (username, password) =>
+    api.post('/auth/login/', { username, password }).then(r => r.data),
+  logout: () => api.post('/auth/logout/').then(r => r.data),
+};
 
 // ─── Materiali CRUD ──────────────────────────────────────────────────────
 

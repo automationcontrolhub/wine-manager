@@ -94,7 +94,10 @@ services:
     healthcheck:
       # 127.0.0.1 e non "localhost": nell'immagine alpine "localhost" risolve
       # prima a ::1, mentre il server block ascolta solo su IPv4 (listen 80).
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/api/dashboard/"]
+      # /api/auth/me/ e non /api/dashboard/: da quando le API richiedono il
+      # login, la dashboard risponderebbe 403 e l'healthcheck fallirebbe.
+      # Questo endpoint è pubblico e attraversa comunque nginx → backend → DB.
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/api/auth/me/"]
       interval: 30s
       timeout: 10s
       retries: 3
