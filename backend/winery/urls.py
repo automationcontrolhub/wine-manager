@@ -53,5 +53,6 @@ urlpatterns = [
     path('dashboard-ordini/agenti/', dord.dashboard_ordini_agenti),
     path('dashboard-ordini/prodotti/', dord.dashboard_ordini_prodotti),
     path('dashboard-ordini/pagamenti/', dord.dashboard_ordini_pagamenti),
+    path('dashboard-ordini/logistica/', dord.dashboard_ordini_logistica),
 ]
 

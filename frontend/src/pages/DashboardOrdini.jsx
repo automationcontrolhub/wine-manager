@@ -4,6 +4,7 @@ import {
   BarChart3, Receipt, Users, UserCog, Wine as WineIcon, CreditCard,
   TrendingUp, ShoppingCart, Package, CheckCircle2, XCircle,
   Calendar, Filter as FilterIcon, RefreshCcw, Trophy, Medal, Award,
+  Truck, PackageCheck, AlertTriangle, Gift, FileWarning, Percent, Clock,
 } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -108,6 +109,7 @@ function FiltriGlobali({ filtri, setFiltri, opzioni }) {
     cliente_id: '', agente_id: '',
     paese_id: '', regione_id: '', provincia_id: '',
     famiglia_id: '', tipologia_id: '',
+    tramite: '', mercato: '',
   });
 
   const someActive = Object.entries(filtri).some(
@@ -180,7 +182,7 @@ function FiltriGlobali({ filtri, setFiltri, opzioni }) {
             <option value="">Tutti</option>
             {(opzioni.clienti || []).map(c => (
               <option key={c.id} value={c.id}>
-                {c.azienda || c.nome}{c.azienda && c.nome ? ` — ${c.nome}` : ''}
+                {c.ragione_sociale || `Cliente #${c.numero}`}
               </option>
             ))}
           </select>
@@ -196,7 +198,7 @@ function FiltriGlobali({ filtri, setFiltri, opzioni }) {
           >
             <option value="">Tutti</option>
             {(opzioni.agenti || []).map(a => (
-              <option key={a.id} value={a.id}>{a.cognome} {a.nome}</option>
+              <option key={a.id} value={a.id}>{a.venditore}</option>
             ))}
           </select>
         </div>
@@ -290,6 +292,36 @@ function FiltriGlobali({ filtri, setFiltri, opzioni }) {
             ))}
           </select>
         </div>
+
+        {/* Tramite */}
+        <div>
+          <label className="label">Tramite</label>
+          <select
+            className="select-field"
+            value={filtri.tramite}
+            onChange={(e) => update('tramite', e.target.value)}
+          >
+            <option value="">Tutti</option>
+            {(opzioni.tramite_opzioni || []).map(o => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
+        </div>
+
+        {/* Mercato */}
+        <div>
+          <label className="label">Mercato</label>
+          <select
+            className="select-field"
+            value={filtri.mercato}
+            onChange={(e) => update('mercato', e.target.value)}
+          >
+            <option value="">Tutti</option>
+            {(opzioni.mercato_opzioni || []).map(o => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
+        </div>
       </div>
     </div>
   );
@@ -322,6 +354,33 @@ function LoadingSpinner() {
 
 function EmptyState({ msg = 'Nessun dato per i filtri selezionati.' }) {
   return <p className="text-bark-400 text-sm italic py-6 text-center">{msg}</p>;
+}
+
+/* Ripartizione compatta a barre orizzontali per poche categorie (2-5 voci):
+   canale, mercato, metodo di pagamento — più leggibile di un grafico per
+   liste così piccole. */
+function BreakdownBars({ items, valueFmt = fmtEUR }) {
+  const max = Math.max(...items.map(i => i.value), 1);
+  return (
+    <div className="space-y-3">
+      {items.map((it, i) => (
+        <div key={i}>
+          <div className="flex items-baseline justify-between text-sm mb-1">
+            <span className="font-semibold text-bark-800">{it.label}</span>
+            <span className="text-bark-500">
+              {valueFmt(it.value)}{it.sub ? <span className="text-bark-400 ml-1.5">· {it.sub}</span> : null}
+            </span>
+          </div>
+          <div className="h-2.5 rounded-full bg-bark-100 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-wine-600"
+              style={{ width: `${Math.max((it.value / max) * 100, 3)}%` }}
+            />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /* ─── Hook generico per fetch con filtri ─────────────────────────────── */
@@ -532,6 +591,26 @@ function TabCommerciale({ filtri }) {
           ) : <EmptyState />}
         </div>
       </div>
+
+      {/* Canale di vendita e mercato — periodo selezionato */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="card">
+          <h3 className="section-title">Fatturato per tramite</h3>
+          {data.per_tramite && data.per_tramite.length > 0 ? (
+            <BreakdownBars
+              items={data.per_tramite.map(t => ({ label: t.canale, value: t.fatturato, sub: `${fmtInt(t.n_ordini)} ordini` }))}
+            />
+          ) : <EmptyState />}
+        </div>
+        <div className="card">
+          <h3 className="section-title">Fatturato per mercato</h3>
+          {data.per_mercato && data.per_mercato.length > 0 ? (
+            <BreakdownBars
+              items={data.per_mercato.map(m => ({ label: m.mercato, value: m.fatturato, sub: `${fmtInt(m.n_ordini)} ordini` }))}
+            />
+          ) : <EmptyState />}
+        </div>
+      </div>
     </div>
   );
 }
@@ -564,7 +643,7 @@ function TabClienti({ filtri }) {
     .sort((a, b) => b.fatturato - a.fatturato)
     .slice(0, 10)
     .map(c => ({
-      name: (c.azienda || c.cliente).slice(0, 18),
+      name: c.cliente.slice(0, 18),
       fatturato: c.fatturato,
     }));
 
@@ -650,11 +729,10 @@ function TabClienti({ filtri }) {
                 {clienti.map(c => (
                   <tr key={c.cliente_id} className="border-b border-bark-50 hover:bg-bark-50/50">
                     <td className="table-cell">
-                      <div className="font-semibold">{c.azienda || c.cliente}</div>
-                      {c.azienda && c.cliente && <div className="text-xs text-bark-500">{c.cliente}</div>}
+                      <div className="font-semibold">{c.cliente}</div>
                     </td>
                     <td className="table-cell text-bark-600 text-sm">
-                      {c.provincia || c.regione || c.paese || '—'}
+                      {c.provincia || '—'}
                     </td>
                     <td className="table-cell text-right font-display font-bold text-wine-700">
                       {fmtEUR(c.fatturato)}
@@ -887,8 +965,9 @@ function TabProdotti({ filtri, etichettato, setEtichettato }) {
           color="bg-olive-100 text-olive-700"
         />
         <StatCard
-          icon={Package} label="Bottiglie vendute"
+          icon={Package} label="Bottiglie totali"
           value={fmtInt(totals.bottiglie)}
+          sub={`${fmtInt(totals.bottiglie_vendute)} vendute`}
           color="bg-bark-100 text-bark-700"
         />
         <StatCard
@@ -896,6 +975,59 @@ function TabProdotti({ filtri, etichettato, setEtichettato }) {
           value={fmtEUR(totals.fatturato)}
           color="bg-wine-100 text-wine-700"
         />
+      </div>
+
+      {/* Omaggi */}
+      <div>
+        <h3 className="text-sm font-bold text-bark-600 uppercase tracking-wider mb-3 flex items-center gap-2">
+          <Gift className="w-4 h-4" /> Omaggi
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <StatCard
+            icon={Gift} label="Bottiglie omaggio"
+            value={fmtInt(totals.bottiglie_omaggio)}
+            sub={totals.bottiglie ? `${((totals.bottiglie_omaggio / totals.bottiglie) * 100).toFixed(1)}% del totale` : null}
+            color="bg-amber-100 text-amber-700"
+          />
+          <StatCard
+            icon={Receipt} label="Valore equivalente omaggi"
+            value={fmtEUR(totals.valore_omaggio_equivalente)}
+            sub="stimato al prezzo medio di vendita"
+            color="bg-amber-100 text-amber-700"
+          />
+          <StatCard
+            icon={WineIcon} label="Vini regalati almeno una volta"
+            value={fmtInt((data.top_omaggio || []).length)}
+            color="bg-amber-100 text-amber-700"
+          />
+        </div>
+        {(data.top_omaggio || []).length > 0 && (
+          <div className="card mt-4">
+            <h3 className="section-title">Top vini omaggiati</h3>
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr className="border-b border-bark-100">
+                    <th className="table-header">Vino</th>
+                    <th className="table-header text-right">Bott. omaggio</th>
+                    <th className="table-header text-right">Valore equivalente</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.top_omaggio.map(p => (
+                    <tr key={p.tipologia_id} className="border-b border-bark-50 hover:bg-bark-50/50">
+                      <td className="table-cell font-semibold">{p.tipologia}</td>
+                      <td className="table-cell text-right">{fmtInt(p.bottiglie_omaggio)}</td>
+                      <td className="table-cell text-right font-display font-bold text-amber-700">
+                        {fmtEUR(p.valore_omaggio_equivalente)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -984,6 +1116,7 @@ function TabProdotti({ filtri, etichettato, setEtichettato }) {
                   <th className="table-header">Famiglia</th>
                   <th className="table-header">Tipologia</th>
                   <th className="table-header text-right">Bottiglie</th>
+                  <th className="table-header text-right">di cui omaggio</th>
                   <th className="table-header text-right">Fatturato</th>
                   <th className="table-header text-right">N. ordini</th>
                 </tr>
@@ -994,6 +1127,9 @@ function TabProdotti({ filtri, etichettato, setEtichettato }) {
                     <td className="table-cell text-sm text-bark-600">{p.famiglia}</td>
                     <td className="table-cell font-semibold">{p.tipologia}</td>
                     <td className="table-cell text-right">{fmtInt(p.bottiglie)}</td>
+                    <td className="table-cell text-right text-amber-700">
+                      {p.bottiglie_omaggio > 0 ? fmtInt(p.bottiglie_omaggio) : <span className="text-bark-300">—</span>}
+                    </td>
                     <td className="table-cell text-right font-display font-bold text-wine-700">
                       {fmtEUR(p.fatturato)}
                     </td>
@@ -1119,6 +1255,276 @@ function TabPagamenti({ filtri }) {
           )}
         </div>
       </div>
+
+      {/* Fatture scadute (oltre il termine 30gg/60gg e ancora non pagate) */}
+      {data.n_scaduti > 0 && (
+        <div className="card border-2 border-red-200 bg-red-50/40">
+          <h3 className="section-title flex items-center gap-2 text-red-800">
+            <AlertTriangle className="w-5 h-5" /> Fatture scadute — {fmtInt(data.n_scaduti)} ordini, {fmtEUR(data.totale_scaduto)}
+          </h3>
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead>
+                <tr className="border-b border-bark-100">
+                  <th className="table-header">#</th>
+                  <th className="table-header">Cliente</th>
+                  <th className="table-header">Agente</th>
+                  <th className="table-header">Metodo</th>
+                  <th className="table-header text-right">Giorni trascorsi</th>
+                  <th className="table-header text-right">Ritardo</th>
+                  <th className="table-header text-right">Totale</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.scaduti.map(s => (
+                  <tr key={s.ordine_id} className="border-b border-bark-50 hover:bg-bark-50/50">
+                    <td className="table-cell font-semibold">#{s.numero}</td>
+                    <td className="table-cell">{s.cliente}</td>
+                    <td className="table-cell text-bark-500 text-sm">{s.agente || '—'}</td>
+                    <td className="table-cell text-sm">{s.metodo_pagamento}</td>
+                    <td className="table-cell text-right">{fmtInt(s.giorni_trascorsi)} gg</td>
+                    <td className="table-cell text-right font-bold text-red-700">+{fmtInt(s.giorni_ritardo)} gg</td>
+                    <td className="table-cell text-right font-display font-bold text-wine-700">{fmtEUR(s.totale)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Ripartizione per metodo di pagamento */}
+        <div className="card">
+          <h3 className="section-title">Per metodo di pagamento</h3>
+          {(data.per_metodo_pagamento || []).length > 0 ? (
+            <BreakdownBars
+              items={data.per_metodo_pagamento.map(m => ({
+                label: m.metodo, value: m.totale,
+                sub: `${fmtInt(m.n_pagati)} pagati / ${fmtInt(m.n_non_pagati)} da incassare`,
+              }))}
+            />
+          ) : <EmptyState />}
+        </div>
+
+        {/* Provvigioni da pagare */}
+        <div className="card">
+          <h3 className="section-title flex items-center gap-2">
+            <Percent className="w-4 h-4 text-wine-600" /> Provvigioni da pagare
+          </h3>
+          {(data.provvigioni_da_pagare || []).length === 0 ? (
+            <EmptyState msg="Nessuna provvigione in sospeso." />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr className="border-b border-bark-100">
+                    <th className="table-header">Agente</th>
+                    <th className="table-header text-right">Ordini</th>
+                    <th className="table-header text-right">Fatturato base</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.provvigioni_da_pagare.map((p, i) => (
+                    <tr key={p.agente_id ?? `na-${i}`} className="border-b border-bark-50 hover:bg-bark-50/50">
+                      <td className="table-cell font-semibold">{p.agente}</td>
+                      <td className="table-cell text-right">{fmtInt(p.n_ordini)}</td>
+                      <td className="table-cell text-right font-display font-bold text-wine-700">{fmtEUR(p.fatturato)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {/* Fatture mancanti */}
+        <div className="card">
+          <h3 className="section-title flex items-center gap-2">
+            <FileWarning className="w-4 h-4 text-amber-600" /> Fatture mancanti — {fmtInt(data.n_fatture_mancanti)}
+          </h3>
+          {(data.fatture_mancanti || []).length === 0 ? (
+            <EmptyState msg="Tutti gli ordini hanno un numero fattura." />
+          ) : (
+            <div className="overflow-x-auto max-h-72 overflow-y-auto">
+              <table className="w-full">
+                <thead className="sticky top-0 bg-white">
+                  <tr className="border-b border-bark-100">
+                    <th className="table-header">#</th>
+                    <th className="table-header">Data</th>
+                    <th className="table-header">Cliente</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.fatture_mancanti.map(f => (
+                    <tr key={f.ordine_id} className="border-b border-bark-50 hover:bg-bark-50/50">
+                      <td className="table-cell font-semibold">#{f.numero}</td>
+                      <td className="table-cell text-xs text-bark-500">{fmtDate(f.data)}</td>
+                      <td className="table-cell">{f.cliente}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ─── Dashboard 6: Logistica ──────────────────────────────────────────── */
+
+function TabLogistica({ filtri }) {
+  const { data, loading } = useDashboardFetch(dashboardOrdini.logistica, filtri);
+
+  if (loading) return <LoadingSpinner />;
+  if (!data) return <EmptyState />;
+
+  const pieData = [
+    { name: 'Consegnati', value: data.n_consegnati },
+    { name: 'Spediti, in transito', value: data.n_spediti_non_consegnati },
+    { name: 'Da spedire', value: data.n_da_spedire },
+  ].filter(d => d.value > 0);
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard
+          icon={Truck} label="% spediti"
+          value={`${data.perc_spediti}%`}
+          sub={`${fmtInt(data.n_spediti)} su ${fmtInt(data.n_ordini)} ordini`}
+          color="bg-wine-100 text-wine-700"
+        />
+        <StatCard
+          icon={PackageCheck} label="% consegnati"
+          value={`${data.perc_consegnati}%`}
+          sub={`${fmtInt(data.n_consegnati)} su ${fmtInt(data.n_ordini)} ordini`}
+          color="bg-olive-100 text-olive-700"
+        />
+        <StatCard
+          icon={Clock} label="Tempo medio di consegna"
+          value={data.tempo_medio_consegna_giorni != null ? `${data.tempo_medio_consegna_giorni} gg` : '—'}
+          sub="dalla data ordine alla consegna"
+          color="bg-bark-100 text-bark-700"
+        />
+        <StatCard
+          icon={AlertTriangle} label="Da spedire ora"
+          value={fmtInt(data.n_da_spedire)}
+          color="bg-amber-100 text-amber-700"
+        />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="card lg:col-span-1">
+          <h3 className="section-title">Stato spedizione</h3>
+          {pieData.length > 0 ? (
+            <div className="h-72">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart margin={{ top: 5, right: 5, left: 5, bottom: 5 }}>
+                  <Pie
+                    data={pieData} cx="50%" cy="45%"
+                    outerRadius={70} innerRadius={40}
+                    dataKey="value"
+                    labelLine={false}
+                    label={PieLabelLine}
+                  >
+                    <Cell fill={COLORS.olive} />
+                    <Cell fill={COLORS.amberLight} />
+                    <Cell fill={COLORS.bark} />
+                  </Pie>
+                  <Tooltip
+                    formatter={(v, name) => [`${v} ordini`, name]}
+                    contentStyle={{ borderRadius: 8, border: '1px solid #ded3bb' }}
+                  />
+                  <Legend
+                    verticalAlign="bottom"
+                    height={50}
+                    iconType="circle"
+                    formatter={(value, entry) => (
+                      <span style={{ color: '#583f31', fontSize: 12.5 }}>
+                        {value}: <strong>{entry.payload.value}</strong>
+                      </span>
+                    )}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          ) : <EmptyState />}
+        </div>
+
+        <div className="card lg:col-span-2">
+          <h3 className="section-title flex items-center gap-2">
+            <Truck className="w-4 h-4 text-wine-600" /> Ordini da spedire
+          </h3>
+          {(data.da_spedire || []).length === 0 ? (
+            <EmptyState msg="Nessun ordine confermato in attesa di spedizione." />
+          ) : (
+            <div className="overflow-x-auto max-h-80 overflow-y-auto">
+              <table className="w-full">
+                <thead className="sticky top-0 bg-white">
+                  <tr className="border-b border-bark-100">
+                    <th className="table-header">#</th>
+                    <th className="table-header">Data</th>
+                    <th className="table-header">Cliente</th>
+                    <th className="table-header">Agente</th>
+                    <th className="table-header text-right">In attesa da</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.da_spedire.map(o => (
+                    <tr key={o.ordine_id} className="border-b border-bark-50 hover:bg-bark-50/50">
+                      <td className="table-cell font-semibold">#{o.numero}</td>
+                      <td className="table-cell text-xs text-bark-500">{fmtDate(o.data)}</td>
+                      <td className="table-cell">{o.cliente}</td>
+                      <td className="table-cell text-bark-500 text-sm">{o.agente || '—'}</td>
+                      <td className="table-cell text-right font-semibold text-amber-700">
+                        {fmtInt(o.giorni_da_ordine)} gg
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {(data.spediti_non_consegnati || []).length > 0 && (
+        <div className="card">
+          <h3 className="section-title flex items-center gap-2">
+            <PackageCheck className="w-4 h-4 text-wine-600" /> Spediti, ancora non consegnati
+          </h3>
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead>
+                <tr className="border-b border-bark-100">
+                  <th className="table-header">#</th>
+                  <th className="table-header">Data</th>
+                  <th className="table-header">Cliente</th>
+                  <th className="table-header">Agente</th>
+                  <th className="table-header">Tracking</th>
+                  <th className="table-header text-right">In transito da</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.spediti_non_consegnati.map(o => (
+                  <tr key={o.ordine_id} className="border-b border-bark-50 hover:bg-bark-50/50">
+                    <td className="table-cell font-semibold">#{o.numero}</td>
+                    <td className="table-cell text-xs text-bark-500">{fmtDate(o.data)}</td>
+                    <td className="table-cell">{o.cliente}</td>
+                    <td className="table-cell text-bark-500 text-sm">{o.agente || '—'}</td>
+                    <td className="table-cell text-xs text-bark-500">{o.tracking_number || '—'}</td>
+                    <td className="table-cell text-right font-semibold text-wine-700">
+                      {fmtInt(o.giorni_da_ordine)} gg
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1131,6 +1537,7 @@ const TABS = [
   { id: 'agenti',      label: 'Agenti',               icon: UserCog },
   { id: 'prodotti',    label: 'Prodotti / Vini',      icon: WineIcon },
   { id: 'pagamenti',   label: 'Pagamenti',            icon: CreditCard },
+  { id: 'logistica',   label: 'Logistica',            icon: Truck },
 ];
 
 export default function DashboardOrdini() {
@@ -1143,6 +1550,7 @@ export default function DashboardOrdini() {
     cliente_id: '', agente_id: '',
     paese_id: '', regione_id: '', provincia_id: '',
     famiglia_id: '', tipologia_id: '',
+    tramite: '', mercato: '',
   });
 
   // filtro specifico D4 (etichettato) — non condiviso con gli altri tab
@@ -1204,6 +1612,7 @@ export default function DashboardOrdini() {
           />
         )}
         {tab === 'pagamenti'   && <TabPagamenti   filtri={filtri} />}
+        {tab === 'logistica'   && <TabLogistica   filtri={filtri} />}
       </div>
     </div>
   );

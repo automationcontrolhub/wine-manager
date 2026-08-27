@@ -71,21 +71,16 @@ const SEZIONI = [
     key: 'cliente', label: 'Clienti', icon: Users, api: clienti, isAnagrafica: true,
     isClienteCustom: true,
     campi: [],
-    colonne: ['azienda', 'nome', 'citta_nome', 'provincia_sigla', 'partita_iva', 'telefono'],
-    colonneLabel: ['Azienda', 'Nome', 'Città', 'Prov.', 'P. IVA', 'Telefono'],
+    colonne: ['numero', 'ragione_sociale', 'agente_venditore', 'fatt_citta_nome', 'fatt_provincia_sigla', 'piva', 'fatt_telefono'],
+    colonneLabel: ['N°', 'Ragione sociale', 'Agente', 'Città', 'Prov.', 'P.IVA', 'Telefono'],
     singolare: 'cliente',
   },
   {
     key: 'agente', label: 'Agenti', icon: UserCog, api: agenti, isAnagrafica: true,
-    campi: [
-      { name: 'nome', label: 'Nome', type: 'text', required: true },
-      { name: 'cognome', label: 'Cognome', type: 'text', required: true },
-      { name: 'telefono', label: 'Telefono', type: 'tel' },
-      { name: 'email', label: 'Email', type: 'email' },
-      { name: 'note', label: 'Note', type: 'textarea' },
-    ],
-    colonne: ['cognome', 'nome', 'telefono', 'email'],
-    colonneLabel: ['Cognome', 'Nome', 'Telefono', 'Email'],
+    isAgenteCustom: true,
+    campi: [],
+    colonne: ['venditore', 'codice', 'cognome', 'regione_nome', 'province_dati'],
+    colonneLabel: ['Venditore', 'Codice', 'Cognome', 'Regione', 'Province'],
     singolare: 'agente',
   },
 ];
@@ -128,18 +123,41 @@ export default function Configurazione() {
     setEditingId(item.id);
     if (currentSection?.isClienteCustom) {
       setForm({
-        azienda: item.azienda ?? '',
-        nome: item.nome ?? '',
-        paese: item.paese ?? '',
+        numero: item.numero,
+        agente: item.agente ?? '',
+        ragione_sociale: item.ragione_sociale ?? '',
+        rating: item.rating ?? '',
+        fatt_paese: item.fatt_paese ?? '',
+        fatt_provincia: item.fatt_provincia ?? '',
+        fatt_citta: item.fatt_citta ?? '',
+        fatt_provincia_testo: item.fatt_provincia_testo ?? '',
+        fatt_citta_testo: item.fatt_citta_testo ?? '',
+        fatt_cap: item.fatt_cap ?? '',
+        fatt_via: item.fatt_via ?? '',
+        fatt_civico: item.fatt_civico ?? '',
+        piva: item.piva ?? '',
+        codice_univoco: item.codice_univoco ?? '',
+        pec: item.pec ?? '',
+        fatt_telefono: item.fatt_telefono ?? '',
+        fatt_email: item.fatt_email ?? '',
+        sped_paese: item.sped_paese ?? '',
+        sped_provincia: item.sped_provincia ?? '',
+        sped_citta: item.sped_citta ?? '',
+        sped_provincia_testo: item.sped_provincia_testo ?? '',
+        sped_citta_testo: item.sped_citta_testo ?? '',
+        sped_cap: item.sped_cap ?? '',
+        sped_via: item.sped_via ?? '',
+        sped_civico: item.sped_civico ?? '',
+        referente_ordine: item.referente_ordine ?? '',
+        sped_telefono: item.sped_telefono ?? '',
+        chiusura_settimanale: item.chiusura_settimanale ?? [],
+      });
+    } else if (currentSection?.isAgenteCustom) {
+      setForm({
+        codice: item.codice ?? '',
+        cognome: item.cognome ?? '',
         regione: item.regione ?? '',
-        provincia: item.provincia ?? '',
-        citta: item.citta ?? '',
-        cap: item.cap ?? '',
-        via: item.via ?? '',
-        partita_iva: item.partita_iva ?? '',
-        telefono: item.telefono ?? '',
-        email: item.email ?? '',
-        note: item.note ?? '',
+        province: item.province ?? [],
       });
     } else {
       const initialForm = {};
@@ -157,10 +175,16 @@ export default function Configurazione() {
       // Normalizza i campi FK vuoti a null
       const payload = { ...form };
       if (currentSection?.isClienteCustom) {
-        ['paese', 'regione', 'provincia', 'citta'].forEach(k => {
+        ['agente', 'fatt_paese', 'fatt_provincia', 'fatt_citta',
+         'sped_paese', 'sped_provincia', 'sped_citta'].forEach(k => {
           if (payload[k] === '' || payload[k] === undefined) payload[k] = null;
           else if (payload[k] != null) payload[k] = Number(payload[k]);
         });
+        delete payload.numero;
+      }
+      if (currentSection?.isAgenteCustom) {
+        payload.regione = (payload.regione === '' || payload.regione == null) ? null : Number(payload.regione);
+        payload.province = (payload.province || []).map(Number);
       }
       if (editingId) {
         await currentSection.api.update(editingId, payload);
@@ -181,7 +205,7 @@ export default function Configurazione() {
 
   const handleDelete = async (item) => {
     const sing = labelSingolare(currentSection);
-    const nomeItem = item.nome || item.azienda || `#${item.id}`;
+    const nomeItem = item.ragione_sociale || item.venditore || `#${item.id}`;
     const ok = await confirm({
       title: `Elimina ${sing}`,
       message: `Stai per eliminare "${nomeItem}". Questa azione non può essere annullata.\n\nNota: l'eliminazione fallirà se è in uso (es: cliente con ordini, agente associato a ordini).`,
@@ -303,12 +327,16 @@ export default function Configurazione() {
                       {currentSection.colonne.map((col, i) => (
                         <td key={i} className={`table-cell ${
                           col === 'quantita' ? 'font-semibold' :
-                          (col === 'nome' || col === 'azienda' || col === 'cognome') ? 'font-semibold text-bark-900' : ''
+                          (col === 'cognome' || col === 'venditore' || col === 'ragione_sociale') ? 'font-semibold text-bark-900' : ''
                         }`}>
                           {col === 'quantita' ? (
                             <span className={item[col] > 0 ? 'text-olive-700' : 'text-red-500'}>
                               {item[col]?.toLocaleString('it-IT')}
                             </span>
+                          ) : Array.isArray(item[col]) ? (
+                            item[col].length > 0
+                              ? item[col].map(p => p.sigla || p.nome).join(', ')
+                              : <span className="text-bark-300">—</span>
                           ) : (
                             item[col] || <span className="text-bark-300">—</span>
                           )}
@@ -347,6 +375,15 @@ export default function Configurazione() {
               : `Nuovo tipo di ${labelSingolare(currentSection)}`}>
           {currentSection?.isClienteCustom ? (
             <ClienteForm
+              form={form}
+              setForm={setForm}
+              editingId={editingId}
+              onSubmit={handleSubmit}
+              onCancel={() => setShowModal(false)}
+              agentiList={data.agente || []}
+            />
+          ) : currentSection?.isAgenteCustom ? (
+            <AgenteForm
               form={form}
               setForm={setForm}
               editingId={editingId}
@@ -394,13 +431,203 @@ export default function Configurazione() {
   );
 }
 
-// ─── Componente ClienteForm con select gerarchici ──────────────────────────
+// ─── Sotto-componente indirizzo riusabile (fatturazione / spedizione) ─────
+//
+// Per l'Italia: elenco paese → regione → provincia → città (come già usato
+// per i clienti). La regione serve solo a filtrare la provincia: non viene
+// salvata (è derivabile da provincia → regione), per questo è tenuta come
+// stato locale del componente e ricostruita in modifica risalendo dalla
+// provincia già salvata.
+// Per l'estero: solo il paese è a elenco, il resto è testo libero.
 
-function ClienteForm({ form, setForm, editingId, onSubmit, onCancel }) {
-  const [paesi, setPaesi] = React.useState([]);
+function IndirizzoFields({ prefix, titolo, form, setForm, paesi, loadingGeo }) {
+  const [regioneSel, setRegioneSel] = React.useState('');
   const [regioni, setRegioni] = React.useState([]);
   const [province, setProvince] = React.useState([]);
   const [citta, setCitta] = React.useState([]);
+
+  const kPaese = `${prefix}_paese`;
+  const kProvincia = `${prefix}_provincia`;
+  const kCitta = `${prefix}_citta`;
+  const kProvinciaTesto = `${prefix}_provincia_testo`;
+  const kCittaTesto = `${prefix}_citta_testo`;
+  const kCap = `${prefix}_cap`;
+  const kVia = `${prefix}_via`;
+  const kCivico = `${prefix}_civico`;
+
+  const paeseSel = paesi.find(p => p.id === Number(form[kPaese]));
+  const isItalia = paeseSel?.nome === 'Italia';
+
+  // In modifica: risali alla regione a partire dalla provincia già salvata.
+  React.useEffect(() => {
+    if (form[kProvincia]) {
+      geografia.province().then(all => {
+        const match = all.find(p => p.id === Number(form[kProvincia]));
+        if (match) setRegioneSel(String(match.regione));
+      }).catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  React.useEffect(() => {
+    if (!isItalia) { setRegioni([]); return; }
+    geografia.regioni().then(setRegioni).catch(() => setRegioni([]));
+  }, [isItalia]);
+
+  React.useEffect(() => {
+    if (!regioneSel) { setProvince([]); return; }
+    geografia.province(regioneSel).then(setProvince).catch(() => setProvince([]));
+  }, [regioneSel]);
+
+  React.useEffect(() => {
+    if (!form[kProvincia]) { setCitta([]); return; }
+    geografia.citta(form[kProvincia]).then(setCitta).catch(() => setCitta([]));
+  }, [form[kProvincia]]);
+
+  const cittaSelezionata = citta.find(c => c.id === Number(form[kCitta]));
+  const capDisponibili = cittaSelezionata?.cap_list || [];
+
+  const onChangePaese = (v) => {
+    setRegioneSel('');
+    setForm({
+      ...form, [kPaese]: v, [kProvincia]: '', [kCitta]: '',
+      [kProvinciaTesto]: '', [kCittaTesto]: '', [kCap]: '',
+    });
+  };
+  const onChangeRegione = (v) => {
+    setRegioneSel(v);
+    setForm({ ...form, [kProvincia]: '', [kCitta]: '', [kCap]: '' });
+  };
+  const onChangeProvincia = (v) => {
+    setForm({ ...form, [kProvincia]: v, [kCitta]: '', [kCap]: '' });
+  };
+  const onChangeCitta = (v) => {
+    const c = citta.find(x => x.id === Number(v));
+    const caps = c?.cap_list || [];
+    setForm({ ...form, [kCitta]: v, [kCap]: caps.length === 1 ? caps[0] : '' });
+  };
+
+  return (
+    <div className="bg-bark-50/50 p-4 rounded-lg space-y-3 border border-bark-100">
+      <p className="text-xs font-bold uppercase tracking-wider text-bark-500">{titolo}</p>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label className="label">Paese</label>
+          <select className="select-field" value={form[kPaese] ?? ''}
+            onChange={e => onChangePaese(e.target.value)}
+            disabled={loadingGeo}>
+            <option value="">— Seleziona paese —</option>
+            {paesi.map(p => (
+              <option key={p.id} value={p.id}>{p.nome}</option>
+            ))}
+          </select>
+        </div>
+
+        {!form[kPaese] ? null : isItalia ? (
+          <>
+            <div>
+              <label className="label">Regione</label>
+              <select className="select-field" value={regioneSel}
+                onChange={e => onChangeRegione(e.target.value)}
+                disabled={regioni.length === 0}>
+                <option value="">— Seleziona regione —</option>
+                {regioni.map(r => (
+                  <option key={r.id} value={r.id}>{r.nome}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="label">Provincia</label>
+              <select className="select-field" value={form[kProvincia] ?? ''}
+                onChange={e => onChangeProvincia(e.target.value)}
+                disabled={!regioneSel || province.length === 0}>
+                <option value="">— Seleziona provincia —</option>
+                {province.map(p => (
+                  <option key={p.id} value={p.id}>
+                    {p.nome}{p.sigla ? ` (${p.sigla})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="label">Città</label>
+              <select className="select-field" value={form[kCitta] ?? ''}
+                onChange={e => onChangeCitta(e.target.value)}
+                disabled={!form[kProvincia] || citta.length === 0}>
+                <option value="">— Seleziona città —</option>
+                {citta.map(c => (
+                  <option key={c.id} value={c.id}>{c.nome}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="label">CAP</label>
+              {capDisponibili.length > 1 ? (
+                <select className="select-field" value={form[kCap] ?? ''}
+                  onChange={e => setForm({ ...form, [kCap]: e.target.value })}>
+                  <option value="">— Seleziona CAP —</option>
+                  {capDisponibili.map(cap => (
+                    <option key={cap} value={cap}>{cap}</option>
+                  ))}
+                </select>
+              ) : (
+                <input type="text" className="input-field"
+                  placeholder={capDisponibili[0] || 'CAP'}
+                  value={form[kCap] ?? ''}
+                  onChange={e => setForm({ ...form, [kCap]: e.target.value })} />
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            <div>
+              <label className="label">Provincia / Stato</label>
+              <input type="text" className="input-field" placeholder="Provincia o stato"
+                value={form[kProvinciaTesto] ?? ''}
+                onChange={e => setForm({ ...form, [kProvinciaTesto]: e.target.value })} />
+            </div>
+            <div>
+              <label className="label">Città</label>
+              <input type="text" className="input-field" placeholder="Città"
+                value={form[kCittaTesto] ?? ''}
+                onChange={e => setForm({ ...form, [kCittaTesto]: e.target.value })} />
+            </div>
+            <div>
+              <label className="label">CAP</label>
+              <input type="text" className="input-field" placeholder="CAP"
+                value={form[kCap] ?? ''}
+                onChange={e => setForm({ ...form, [kCap]: e.target.value })} />
+            </div>
+          </>
+        )}
+
+        <div>
+          <label className="label">Via</label>
+          <input type="text" className="input-field" placeholder="Via Roma"
+            value={form[kVia] ?? ''}
+            onChange={e => setForm({ ...form, [kVia]: e.target.value })} />
+        </div>
+        <div>
+          <label className="label">Numero civico</label>
+          <input type="text" className="input-field" placeholder="12"
+            value={form[kCivico] ?? ''}
+            onChange={e => setForm({ ...form, [kCivico]: e.target.value })} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const GIORNI_SETTIMANA = [
+  ['LUN', 'Lunedì'], ['MAR', 'Martedì'], ['MER', 'Mercoledì'], ['GIO', 'Giovedì'],
+  ['VEN', 'Venerdì'], ['SAB', 'Sabato'], ['DOM', 'Domenica'],
+];
+
+// ─── Componente ClienteForm: Info / Dati fatturazione / Dati spedizione ───
+
+function ClienteForm({ form, setForm, editingId, onSubmit, onCancel, agentiList }) {
+  const [paesi, setPaesi] = React.useState([]);
   const [loadingGeo, setLoadingGeo] = React.useState(true);
 
   React.useEffect(() => {
@@ -409,13 +636,154 @@ function ClienteForm({ form, setForm, editingId, onSubmit, onCancel }) {
     }).finally(() => setLoadingGeo(false));
   }, []);
 
+  return (
+    <form onSubmit={onSubmit} className="space-y-6">
+      {/* ── INFO ── */}
+      <div>
+        <p className="text-xs font-bold uppercase tracking-wider text-bark-500 mb-2">Info</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="label">Numero</label>
+            <input type="text" disabled className="input-field bg-bark-50 text-bark-400"
+              value={editingId ? (form.numero ?? '') : 'Assegnato automaticamente'} />
+          </div>
+          <div>
+            <label className="label">Agente</label>
+            <select className="select-field" value={form.agente ?? ''}
+              onChange={e => setForm({ ...form, agente: e.target.value })}>
+              <option value="">Nessun agente</option>
+              {agentiList.map(a => (
+                <option key={a.id} value={a.id}>{a.venditore}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* ── DATI FATTURAZIONE ── */}
+      <div>
+        <p className="text-xs font-bold uppercase tracking-wider text-bark-500 mb-2">Dati fatturazione</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-3">
+          <div>
+            <label className="label">Ragione sociale</label>
+            <input type="text" className="input-field" placeholder="Ragione sociale"
+              value={form.ragione_sociale ?? ''}
+              onChange={e => setForm({ ...form, ragione_sociale: e.target.value })} />
+          </div>
+          <div>
+            <label className="label">Rating</label>
+            <input type="text" className="input-field" placeholder="Numero o testo"
+              value={form.rating ?? ''}
+              onChange={e => setForm({ ...form, rating: e.target.value })} />
+          </div>
+        </div>
+
+        <IndirizzoFields prefix="fatt" titolo="Indirizzo fatturazione"
+          form={form} setForm={setForm} paesi={paesi} loadingGeo={loadingGeo} />
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-3">
+          <div>
+            <label className="label">P.IVA</label>
+            <input type="text" className="input-field" placeholder="P.IVA"
+              value={form.piva ?? ''}
+              onChange={e => setForm({ ...form, piva: e.target.value })} />
+          </div>
+          <div>
+            <label className="label">Codice univoco</label>
+            <input type="text" className="input-field" placeholder="Codice univoco"
+              value={form.codice_univoco ?? ''}
+              onChange={e => setForm({ ...form, codice_univoco: e.target.value })} />
+          </div>
+          <div>
+            <label className="label">PEC</label>
+            <input type="email" className="input-field" placeholder="PEC"
+              value={form.pec ?? ''}
+              onChange={e => setForm({ ...form, pec: e.target.value })} />
+          </div>
+          <div>
+            <label className="label">Telefono fatturazione</label>
+            <input type="tel" className="input-field" placeholder="Telefono"
+              value={form.fatt_telefono ?? ''}
+              onChange={e => setForm({ ...form, fatt_telefono: e.target.value })} />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="label">Email</label>
+            <input type="email" className="input-field" placeholder="Email"
+              value={form.fatt_email ?? ''}
+              onChange={e => setForm({ ...form, fatt_email: e.target.value })} />
+          </div>
+        </div>
+      </div>
+
+      {/* ── DATI SPEDIZIONE ── */}
+      <div>
+        <p className="text-xs font-bold uppercase tracking-wider text-bark-500 mb-2">Dati spedizione</p>
+
+        <IndirizzoFields prefix="sped" titolo="Indirizzo spedizione"
+          form={form} setForm={setForm} paesi={paesi} loadingGeo={loadingGeo} />
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-3">
+          <div>
+            <label className="label">Nome referente ordine</label>
+            <input type="text" className="input-field" placeholder="Referente"
+              value={form.referente_ordine ?? ''}
+              onChange={e => setForm({ ...form, referente_ordine: e.target.value })} />
+          </div>
+          <div>
+            <label className="label">Numero di telefono</label>
+            <input type="tel" className="input-field" placeholder="Telefono"
+              value={form.sped_telefono ?? ''}
+              onChange={e => setForm({ ...form, sped_telefono: e.target.value })} />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="label">Chiusura settimanale</label>
+            <div className="flex flex-wrap gap-2">
+              {GIORNI_SETTIMANA.map(([v, l]) => {
+                const giorni = form.chiusura_settimanale || [];
+                const checked = giorni.includes(v);
+                const toggle = () => setForm({
+                  ...form,
+                  chiusura_settimanale: checked ? giorni.filter(g => g !== v) : [...giorni, v],
+                });
+                return (
+                  <label key={v}
+                    className={`px-3 py-1.5 rounded-lg border text-sm cursor-pointer transition-colors ${
+                      checked
+                        ? 'bg-wine-600 text-white border-wine-600'
+                        : 'bg-white border-bark-200 text-bark-600 hover:border-wine-300'
+                    }`}>
+                    <input type="checkbox" className="hidden" checked={checked} onChange={toggle} />
+                    {l}
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex justify-end gap-3 pt-4 border-t border-bark-100">
+        <button type="button" onClick={onCancel} className="btn-secondary">Annulla</button>
+        <button type="submit" className="btn-primary">
+          {editingId ? 'Salva Modifiche' : 'Crea'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// ─── Componente AgenteForm: regione singola, province multiple ────────────
+
+function AgenteForm({ form, setForm, editingId, onSubmit, onCancel }) {
+  const [regioni, setRegioni] = React.useState([]);
+  const [province, setProvince] = React.useState([]);
+  const [loadingGeo, setLoadingGeo] = React.useState(true);
+
   React.useEffect(() => {
-    if (!form.paese) {
-      setRegioni([]);
-      return;
-    }
-    geografia.regioni(form.paese).then(setRegioni).catch(() => setRegioni([]));
-  }, [form.paese]);
+    geografia.regioni().then(setRegioni).catch(() => {
+      toast.error('Errore caricamento regioni');
+    }).finally(() => setLoadingGeo(false));
+  }, []);
 
   React.useEffect(() => {
     if (!form.regione) {
@@ -425,156 +793,74 @@ function ClienteForm({ form, setForm, editingId, onSubmit, onCancel }) {
     geografia.province(form.regione).then(setProvince).catch(() => setProvince([]));
   }, [form.regione]);
 
-  React.useEffect(() => {
-    if (!form.provincia) {
-      setCitta([]);
-      return;
-    }
-    geografia.citta(form.provincia).then(setCitta).catch(() => setCitta([]));
-  }, [form.provincia]);
-
-  const cittaSelezionata = citta.find(c => c.id === Number(form.citta));
-  const capDisponibili = cittaSelezionata?.cap_list || [];
-
-  const onChangePaese = (v) => {
-    setForm({ ...form, paese: v, regione: '', provincia: '', citta: '', cap: '' });
-  };
   const onChangeRegione = (v) => {
-    setForm({ ...form, regione: v, provincia: '', citta: '', cap: '' });
+    setForm({ ...form, regione: v, province: [] });
   };
-  const onChangeProvincia = (v) => {
-    setForm({ ...form, provincia: v, citta: '', cap: '' });
-  };
-  const onChangeCitta = (v) => {
-    const c = citta.find(x => x.id === Number(v));
-    const caps = c?.cap_list || [];
-    const capDefault = caps.length === 1 ? caps[0] : '';
-    setForm({ ...form, citta: v, cap: capDefault });
+
+  const toggleProvincia = (id) => {
+    const current = form.province || [];
+    const next = current.includes(id) ? current.filter(x => x !== id) : [...current, id];
+    setForm({ ...form, province: next });
   };
 
   return (
     <form onSubmit={onSubmit} className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label className="label">Azienda</label>
-          <input type="text" className="input-field" placeholder="Azienda"
-            value={form.azienda ?? ''}
-            onChange={e => setForm({ ...form, azienda: e.target.value })} />
+          <label className="label">Codice *</label>
+          <input type="text" required className="input-field" placeholder="es. 001"
+            value={form.codice ?? ''}
+            onChange={e => setForm({ ...form, codice: e.target.value })} />
         </div>
         <div>
-          <label className="label">Nome / Referente *</label>
-          <input type="text" required className="input-field" placeholder="Nome"
-            value={form.nome ?? ''}
-            onChange={e => setForm({ ...form, nome: e.target.value })} />
+          <label className="label">Cognome *</label>
+          <input type="text" required className="input-field" placeholder="Cognome"
+            value={form.cognome ?? ''}
+            onChange={e => setForm({ ...form, cognome: e.target.value })} />
         </div>
       </div>
 
       <div className="bg-bark-50/50 p-4 rounded-lg space-y-3 border border-bark-100">
-        <p className="text-xs font-bold uppercase tracking-wider text-bark-500">Indirizzo</p>
+        <p className="text-xs font-bold uppercase tracking-wider text-bark-500">Territorio</p>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="label">Paese</label>
-            <select className="select-field" value={form.paese ?? ''}
-              onChange={e => onChangePaese(e.target.value)}
-              disabled={loadingGeo}>
-              <option value="">— Seleziona paese —</option>
-              {paesi.map(p => (
-                <option key={p.id} value={p.id}>{p.nome}</option>
-              ))}
-            </select>
-          </div>
+        <div>
+          <label className="label">Regione</label>
+          <select className="select-field" value={form.regione ?? ''}
+            onChange={e => onChangeRegione(e.target.value)}
+            disabled={loadingGeo}>
+            <option value="">— Seleziona regione —</option>
+            {regioni.map(r => (
+              <option key={r.id} value={r.id}>{r.nome}</option>
+            ))}
+          </select>
+        </div>
 
+        {form.regione && (
           <div>
-            <label className="label">Regione</label>
-            <select className="select-field" value={form.regione ?? ''}
-              onChange={e => onChangeRegione(e.target.value)}
-              disabled={!form.paese || regioni.length === 0}>
-              <option value="">— Seleziona regione —</option>
-              {regioni.map(r => (
-                <option key={r.id} value={r.id}>{r.nome}</option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="label">Provincia</label>
-            <select className="select-field" value={form.provincia ?? ''}
-              onChange={e => onChangeProvincia(e.target.value)}
-              disabled={!form.regione || province.length === 0}>
-              <option value="">— Seleziona provincia —</option>
-              {province.map(p => (
-                <option key={p.id} value={p.id}>
-                  {p.nome}{p.sigla ? ` (${p.sigla})` : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="label">Città</label>
-            <select className="select-field" value={form.citta ?? ''}
-              onChange={e => onChangeCitta(e.target.value)}
-              disabled={!form.provincia || citta.length === 0}>
-              <option value="">— Seleziona città —</option>
-              {citta.map(c => (
-                <option key={c.id} value={c.id}>{c.nome}</option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="label">CAP</label>
-            {capDisponibili.length > 1 ? (
-              <select className="select-field" value={form.cap ?? ''}
-                onChange={e => setForm({ ...form, cap: e.target.value })}>
-                <option value="">— Seleziona CAP —</option>
-                {capDisponibili.map(cap => (
-                  <option key={cap} value={cap}>{cap}</option>
-                ))}
-              </select>
+            <label className="label">Province</label>
+            {province.length === 0 ? (
+              <p className="text-sm text-bark-400">Nessuna provincia disponibile per questa regione.</p>
             ) : (
-              <input type="text" className="input-field"
-                placeholder={capDisponibili[0] || 'CAP'}
-                value={form.cap ?? ''}
-                onChange={e => setForm({ ...form, cap: e.target.value })} />
+              <div className="flex flex-wrap gap-2">
+                {province.map(p => {
+                  const checked = (form.province || []).includes(p.id);
+                  return (
+                    <label key={p.id}
+                      className={`px-3 py-1.5 rounded-lg border text-sm cursor-pointer transition-colors ${
+                        checked
+                          ? 'bg-wine-600 text-white border-wine-600'
+                          : 'bg-white border-bark-200 text-bark-600 hover:border-wine-300'
+                      }`}>
+                      <input type="checkbox" className="hidden" checked={checked}
+                        onChange={() => toggleProvincia(p.id)} />
+                      {p.sigla || p.nome}
+                    </label>
+                  );
+                })}
+              </div>
             )}
           </div>
-
-          <div>
-            <label className="label">Via, numero civico</label>
-            <input type="text" className="input-field" placeholder="Via Roma, 12"
-              value={form.via ?? ''}
-              onChange={e => setForm({ ...form, via: e.target.value })} />
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label className="label">Partita IVA</label>
-          <input type="text" className="input-field" placeholder="Partita IVA"
-            value={form.partita_iva ?? ''}
-            onChange={e => setForm({ ...form, partita_iva: e.target.value })} />
-        </div>
-        <div>
-          <label className="label">Telefono</label>
-          <input type="tel" className="input-field" placeholder="Telefono"
-            value={form.telefono ?? ''}
-            onChange={e => setForm({ ...form, telefono: e.target.value })} />
-        </div>
-        <div className="sm:col-span-2">
-          <label className="label">Email</label>
-          <input type="email" className="input-field" placeholder="Email"
-            value={form.email ?? ''}
-            onChange={e => setForm({ ...form, email: e.target.value })} />
-        </div>
-        <div className="sm:col-span-2">
-          <label className="label">Note</label>
-          <textarea className="input-field min-h-[80px]" placeholder="Note"
-            value={form.note ?? ''}
-            onChange={e => setForm({ ...form, note: e.target.value })} />
-        </div>
+        )}
       </div>
 
       <div className="flex justify-end gap-3 pt-4 border-t border-bark-100">

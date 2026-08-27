@@ -235,54 +235,81 @@ class RettificaSilosSerializer(serializers.Serializer):
 
 class ClienteSerializer(serializers.ModelSerializer):
     label = serializers.SerializerMethodField()
-    paese_nome = serializers.CharField(source='paese.nome', read_only=True, allow_null=True)
-    regione_nome = serializers.CharField(source='regione.nome', read_only=True, allow_null=True)
-    provincia_nome = serializers.CharField(source='provincia.nome', read_only=True, allow_null=True)
-    provincia_sigla = serializers.CharField(source='provincia.sigla', read_only=True, allow_null=True)
-    citta_nome = serializers.CharField(source='citta.nome', read_only=True, allow_null=True)
-    indirizzo_completo = serializers.SerializerMethodField()
+    agente_venditore = serializers.CharField(source='agente.venditore', read_only=True, allow_null=True)
+
+    fatt_paese_nome = serializers.CharField(source='fatt_paese.nome', read_only=True, allow_null=True)
+    fatt_provincia_nome = serializers.CharField(source='fatt_provincia.nome', read_only=True, allow_null=True)
+    fatt_provincia_sigla = serializers.CharField(source='fatt_provincia.sigla', read_only=True, allow_null=True)
+    fatt_citta_nome = serializers.CharField(source='fatt_citta.nome', read_only=True, allow_null=True)
+    indirizzo_fatturazione = serializers.SerializerMethodField()
+
+    sped_paese_nome = serializers.CharField(source='sped_paese.nome', read_only=True, allow_null=True)
+    sped_provincia_nome = serializers.CharField(source='sped_provincia.nome', read_only=True, allow_null=True)
+    sped_provincia_sigla = serializers.CharField(source='sped_provincia.sigla', read_only=True, allow_null=True)
+    sped_citta_nome = serializers.CharField(source='sped_citta.nome', read_only=True, allow_null=True)
+    indirizzo_spedizione = serializers.SerializerMethodField()
 
     def get_label(self, obj):
         return str(obj)
 
-    def get_indirizzo_completo(self, obj):
-        """Componi l'indirizzo completo in una stringa unica."""
+    def _indirizzo(self, obj, prefix):
+        """Componi l'indirizzo (fatturazione o spedizione) in una stringa unica."""
+        paese = getattr(obj, f'{prefix}_paese')
+        provincia = getattr(obj, f'{prefix}_provincia')
+        citta = getattr(obj, f'{prefix}_citta')
+        provincia_testo = getattr(obj, f'{prefix}_provincia_testo')
+        citta_testo = getattr(obj, f'{prefix}_citta_testo')
+        cap = getattr(obj, f'{prefix}_cap')
+        via = getattr(obj, f'{prefix}_via')
+        civico = getattr(obj, f'{prefix}_civico')
+
         parti = []
-        if obj.via:
-            parti.append(obj.via)
-        if obj.cap and obj.citta:
-            parti.append(f"{obj.cap} {obj.citta.nome}")
-        elif obj.citta:
-            parti.append(obj.citta.nome)
-        elif obj.cap:
-            parti.append(obj.cap)
-        if obj.provincia and obj.provincia.sigla:
-            parti.append(f"({obj.provincia.sigla})")
-        if obj.paese and obj.paese.nome != 'Italia':
-            parti.append(obj.paese.nome)
-        # Fallback su legacy
-        if not parti and obj.legacy_indirizzo:
-            return obj.legacy_indirizzo
+        via_completa = ' '.join(p for p in [via, civico] if p)
+        if via_completa:
+            parti.append(via_completa)
+
+        nome_citta = citta.nome if citta else citta_testo
+        if cap and nome_citta:
+            parti.append(f"{cap} {nome_citta}")
+        elif nome_citta:
+            parti.append(nome_citta)
+        elif cap:
+            parti.append(cap)
+
+        sigla_o_nome_provincia = (provincia.sigla or provincia.nome) if provincia else provincia_testo
+        if sigla_o_nome_provincia:
+            parti.append(f"({sigla_o_nome_provincia})")
+
+        if paese and paese.nome != 'Italia':
+            parti.append(paese.nome)
+
         return ', '.join(parti)
+
+    def get_indirizzo_fatturazione(self, obj):
+        return self._indirizzo(obj, 'fatt')
+
+    def get_indirizzo_spedizione(self, obj):
+        return self._indirizzo(obj, 'sped')
 
     class Meta:
         model = Cliente
         fields = '__all__'
+        read_only_fields = ['numero']
 
 
 class AgenteSerializer(serializers.ModelSerializer):
-    label = serializers.SerializerMethodField()
-    nominativo = serializers.SerializerMethodField()
+    venditore = serializers.ReadOnlyField()
+    regione_nome = serializers.CharField(source='regione.nome', read_only=True, allow_null=True)
+    province = serializers.PrimaryKeyRelatedField(queryset=Provincia.objects.all(), many=True, required=False)
+    province_dati = serializers.SerializerMethodField()
 
-    def get_label(self, obj):
-        return str(obj)
-
-    def get_nominativo(self, obj):
-        return f"{obj.cognome} {obj.nome}"
+    def get_province_dati(self, obj):
+        return [{'id': p.id, 'nome': p.nome, 'sigla': p.sigla} for p in obj.province.all()]
 
     class Meta:
         model = Agente
-        fields = '__all__'
+        fields = ['id', 'codice', 'cognome', 'regione', 'regione_nome',
+                  'province', 'province_dati', 'venditore', 'created_at']
 
 
 # ─── Ordini ───────────────────────────────────────────────────────────────
@@ -299,7 +326,7 @@ class RigaOrdineBottigliaSerializer(serializers.ModelSerializer):
         model = RigaOrdineBottiglia
         fields = [
             'id', 'tipologia_vino', 'tipologia_vino_nome', 'famiglia_nome',
-            'ha_etichetta', 'ha_capsula', 'quantita', 'prezzo_unitario', 'subtotale',
+            'ha_etichetta', 'ha_capsula', 'omaggio', 'quantita', 'prezzo_unitario', 'subtotale',
         ]
 
 
@@ -322,12 +349,28 @@ class OrdineSerializer(serializers.ModelSerializer):
     agente_dati = serializers.SerializerMethodField()
 
     stato_display = serializers.CharField(source='get_stato_display', read_only=True)
+    tramite_display = serializers.CharField(source='get_tramite_display', read_only=True)
+    mercato_display = serializers.CharField(source='get_mercato_display', read_only=True)
+    metodo_pagamento_display = serializers.CharField(source='get_metodo_pagamento_display', read_only=True)
+
+    provincia_nome = serializers.CharField(source='provincia.nome', read_only=True, allow_null=True)
+    provincia_sigla = serializers.CharField(source='provincia.sigla', read_only=True, allow_null=True)
+    citta_nome = serializers.CharField(source='citta.nome', read_only=True, allow_null=True)
+    sped_provincia_nome = serializers.CharField(source='sped_provincia.nome', read_only=True, allow_null=True)
+    sped_provincia_sigla = serializers.CharField(source='sped_provincia.sigla', read_only=True, allow_null=True)
+    sped_citta_nome = serializers.CharField(source='sped_citta.nome', read_only=True, allow_null=True)
 
     imponibile_lordo = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
     importo_sconto = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
     imponibile_netto = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
     importo_iva = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
     totale = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+
+    qta_non_omaggio = serializers.IntegerField(read_only=True)
+    qta_omaggio = serializers.IntegerField(read_only=True)
+    qta_totale = serializers.IntegerField(read_only=True)
+    prezzo_medio = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    giorni_da_consegna = serializers.IntegerField(read_only=True, allow_null=True)
 
     def get_cliente_label(self, obj):
         return str(obj.cliente) if obj.cliente else None
@@ -337,37 +380,63 @@ class OrdineSerializer(serializers.ModelSerializer):
             return None
         c = obj.cliente
         return {
-            'id': c.id, 'nome': c.nome, 'azienda': c.azienda,
-            'via': c.via, 'partita_iva': c.partita_iva,
-            'telefono': c.telefono, 'email': c.email,
+            'id': c.id, 'numero': c.numero, 'ragione_sociale': c.ragione_sociale,
+            'rating': c.rating,
+            'mercato': 'ITALIA' if (c.fatt_paese and c.fatt_paese.nome == 'Italia') else ('ESTERO' if c.fatt_paese else ''),
+            'agente_id': c.agente_id,
+            'provincia_id': c.fatt_provincia_id, 'citta_id': c.fatt_citta_id,
+            'provincia_testo': c.fatt_provincia_testo, 'citta_testo': c.fatt_citta_testo,
+            'cap': c.fatt_cap, 'via': c.fatt_via, 'civico': c.fatt_civico,
+            'piva': c.piva, 'codice_univoco': c.codice_univoco, 'pec': c.pec,
+            'telefono_fatturazione': c.fatt_telefono, 'email': c.fatt_email,
+            'sped_provincia_id': c.sped_provincia_id, 'sped_citta_id': c.sped_citta_id,
+            'sped_provincia_testo': c.sped_provincia_testo, 'sped_citta_testo': c.sped_citta_testo,
+            'sped_cap': c.sped_cap, 'sped_via': c.sped_via, 'sped_civico': c.sped_civico,
+            'sped_referente': c.referente_ordine, 'sped_telefono': c.sped_telefono,
+            'chiusura_settimanale': c.chiusura_settimanale,
+            'indirizzo_fatturazione': ClienteSerializer()._indirizzo(c, 'fatt'),
+            'indirizzo_spedizione': ClienteSerializer()._indirizzo(c, 'sped'),
         }
 
     def get_agente_label(self, obj):
-        return str(obj.agente) if obj.agente else None
+        return obj.agente.venditore if obj.agente else None
 
     def get_agente_dati(self, obj):
         if not obj.agente:
             return None
         a = obj.agente
         return {
-            'id': a.id, 'nome': a.nome, 'cognome': a.cognome,
-            'telefono': a.telefono, 'email': a.email,
+            'id': a.id, 'codice': a.codice, 'cognome': a.cognome,
+            'regione': a.regione.nome if a.regione else None,
+            'province': ', '.join(p.sigla or p.nome for p in a.province.all()),
+            'venditore': a.venditore,
         }
 
     class Meta:
         model = Ordine
         fields = [
-            'id', 'numero', 'data', 'data_aggiornamento',
+            'id', 'numero', 'data', 'data_aggiornamento', 'tramite', 'tramite_display',
             'cliente', 'cliente_label', 'cliente_dati',
             'agente', 'agente_label', 'agente_dati',
-            'sconto_percentuale', 'aliquota_iva',
+            'rating', 'mercato', 'mercato_display',
+            'provincia', 'provincia_nome', 'provincia_sigla', 'citta', 'citta_nome',
+            'provincia_testo', 'citta_testo', 'cap', 'via', 'civico',
+            'piva', 'codice_univoco', 'pec', 'telefono_fatturazione', 'email',
+            'sped_provincia', 'sped_provincia_nome', 'sped_provincia_sigla',
+            'sped_citta', 'sped_citta_nome',
+            'sped_provincia_testo', 'sped_citta_testo', 'sped_cap', 'sped_via', 'sped_civico',
+            'sped_referente', 'sped_telefono', 'chiusura_settimanale',
+            'sconto_percentuale', 'aliquota_iva', 'metodo_pagamento', 'metodo_pagamento_display',
+            'numero_fattura', 'data_fattura',
             'tracking_number', 'pacco_spedito', 'pacco_arrivato', 'fattura_pagata',
+            'data_consegna', 'giorni_da_consegna', 'data_pagamento', 'provvigione_pagata',
             'stato', 'stato_display', 'data_annullamento', 'note',
             'righe_bottiglie', 'righe_gadget',
             'imponibile_lordo', 'importo_sconto', 'imponibile_netto',
             'importo_iva', 'totale',
+            'qta_non_omaggio', 'qta_omaggio', 'qta_totale', 'prezzo_medio',
         ]
-        read_only_fields = ['numero', 'data', 'data_aggiornamento', 'data_annullamento', 'stato']
+        read_only_fields = ['numero', 'data_aggiornamento', 'data_annullamento', 'stato', 'data_consegna']
 
 
 # ── Serializer dedicato per CREARE un ordine (con righe inline) ───────────
@@ -376,6 +445,7 @@ class RigaOrdineBottigliaInputSerializer(serializers.Serializer):
     tipologia_vino_id = serializers.IntegerField()
     ha_etichetta = serializers.BooleanField(default=True)
     ha_capsula = serializers.BooleanField(default=True)
+    omaggio = serializers.BooleanField(default=False)
     quantita = serializers.IntegerField(min_value=1)
     prezzo_unitario = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal('0'))
 
@@ -388,6 +458,36 @@ class RigaOrdineGadgetInputSerializer(serializers.Serializer):
 class OrdineCreateSerializer(serializers.Serializer):
     cliente_id = serializers.IntegerField()
     agente_id = serializers.IntegerField(required=False, allow_null=True)
+
+    data = serializers.DateField(required=False)
+    tramite = serializers.ChoiceField(choices=Ordine.Tramite.choices, required=False, allow_blank=True, default='')
+
+    rating = serializers.CharField(required=False, allow_blank=True, default='')
+    mercato = serializers.ChoiceField(choices=Ordine.Mercato.choices, required=False, allow_blank=True, default='')
+    provincia_id = serializers.IntegerField(required=False, allow_null=True)
+    citta_id = serializers.IntegerField(required=False, allow_null=True)
+    provincia_testo = serializers.CharField(required=False, allow_blank=True, default='')
+    citta_testo = serializers.CharField(required=False, allow_blank=True, default='')
+    cap = serializers.CharField(required=False, allow_blank=True, default='')
+    via = serializers.CharField(required=False, allow_blank=True, default='')
+    civico = serializers.CharField(required=False, allow_blank=True, default='')
+    piva = serializers.CharField(required=False, allow_blank=True, default='')
+    codice_univoco = serializers.CharField(required=False, allow_blank=True, default='')
+    pec = serializers.CharField(required=False, allow_blank=True, default='')
+    telefono_fatturazione = serializers.CharField(required=False, allow_blank=True, default='')
+    email = serializers.CharField(required=False, allow_blank=True, default='')
+
+    sped_provincia_id = serializers.IntegerField(required=False, allow_null=True)
+    sped_citta_id = serializers.IntegerField(required=False, allow_null=True)
+    sped_provincia_testo = serializers.CharField(required=False, allow_blank=True, default='')
+    sped_citta_testo = serializers.CharField(required=False, allow_blank=True, default='')
+    sped_cap = serializers.CharField(required=False, allow_blank=True, default='')
+    sped_via = serializers.CharField(required=False, allow_blank=True, default='')
+    sped_civico = serializers.CharField(required=False, allow_blank=True, default='')
+    sped_referente = serializers.CharField(required=False, allow_blank=True, default='')
+    sped_telefono = serializers.CharField(required=False, allow_blank=True, default='')
+    chiusura_settimanale = serializers.ListField(child=serializers.CharField(), required=False, default=list)
+
     sconto_percentuale = serializers.DecimalField(
         max_digits=5, decimal_places=2,
         min_value=Decimal('0'), max_value=Decimal('100'),
@@ -397,10 +497,17 @@ class OrdineCreateSerializer(serializers.Serializer):
         max_digits=5, decimal_places=2,
         min_value=Decimal('0'), default=Decimal('22'),
     )
+    metodo_pagamento = serializers.ChoiceField(choices=Ordine.MetodoPagamento.choices,
+                                               required=False, allow_blank=True, default='')
+
+    numero_fattura = serializers.CharField(required=False, allow_blank=True, default='')
+    data_fattura = serializers.DateField(required=False, allow_null=True)
     tracking_number = serializers.CharField(max_length=100, required=False, allow_blank=True, default='')
     pacco_spedito = serializers.BooleanField(default=False)
     pacco_arrivato = serializers.BooleanField(default=False)
     fattura_pagata = serializers.BooleanField(default=False)
+    data_pagamento = serializers.DateField(required=False, allow_null=True)
+    provvigione_pagata = serializers.BooleanField(default=False)
     note = serializers.CharField(required=False, allow_blank=True, default='')
 
     righe_bottiglie = RigaOrdineBottigliaInputSerializer(many=True)

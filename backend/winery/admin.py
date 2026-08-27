@@ -66,14 +66,21 @@ class OperazioneImbottigliamentoAdmin(admin.ModelAdmin):
 
 @admin.register(Cliente)
 class ClienteAdmin(admin.ModelAdmin):
-    list_display = ['azienda', 'nome', 'partita_iva', 'telefono']
-    search_fields = ['azienda', 'nome', 'partita_iva']
+    list_display = ['numero', 'ragione_sociale', 'agente', 'piva', 'fatt_email']
+    list_filter = ['agente']
+    search_fields = ['numero', 'ragione_sociale', 'piva', 'codice_univoco']
 
 
 @admin.register(Agente)
 class AgenteAdmin(admin.ModelAdmin):
-    list_display = ['cognome', 'nome', 'telefono']
-    search_fields = ['cognome', 'nome']
+    list_display = ['venditore', 'codice', 'cognome', 'regione', 'province_list']
+    list_filter = ['regione']
+    search_fields = ['codice', 'cognome', 'regione__nome', 'province__nome', 'province__sigla']
+    filter_horizontal = ['province']
+
+    def province_list(self, obj):
+        return ', '.join(p.sigla or p.nome for p in obj.province.all())
+    province_list.short_description = 'Province'
 
 
 class RigaOrdineBottigliaInline(admin.TabularInline):
@@ -88,9 +95,9 @@ class RigaOrdineGadgetInline(admin.TabularInline):
 
 @admin.register(Ordine)
 class OrdineAdmin(admin.ModelAdmin):
-    list_display = ['numero', 'data', 'cliente', 'agente', 'stato',
+    list_display = ['numero', 'data', 'cliente', 'agente', 'tramite', 'mercato', 'stato',
                     'pacco_spedito', 'pacco_arrivato', 'fattura_pagata']
-    list_filter = ['stato', 'pacco_spedito', 'pacco_arrivato', 'fattura_pagata']
-    search_fields = ['numero', 'cliente__nome', 'cliente__azienda', 'tracking_number']
+    list_filter = ['stato', 'tramite', 'mercato', 'pacco_spedito', 'pacco_arrivato', 'fattura_pagata']
+    search_fields = ['numero', 'cliente__ragione_sociale', 'tracking_number', 'numero_fattura']
     inlines = [RigaOrdineBottigliaInline, RigaOrdineGadgetInline]
-    readonly_fields = ['numero', 'data', 'data_aggiornamento', 'data_annullamento']
+    readonly_fields = ['numero', 'data_aggiornamento', 'data_annullamento', 'data_consegna', 'giorni_da_consegna']

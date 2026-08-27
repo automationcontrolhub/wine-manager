@@ -121,7 +121,7 @@ def _filtered_ordini(request, *, only_confermato=True, ignore_periodo=False):
     qs = (
         Ordine.objects.all()
         .select_related('cliente', 'agente',
-                        'cliente__paese', 'cliente__regione', 'cliente__provincia')
+                        'cliente__fatt_paese', 'cliente__fatt_provincia')
         .prefetch_related(
             'righe_bottiglie__tipologia_vino__silos__famiglia',
             'righe_bottiglie__tipologia_vino__tipo_bottiglia',
@@ -155,15 +155,15 @@ def _filtered_ordini(request, *, only_confermato=True, ignore_periodo=False):
 
     paese_id = _arg('paese_id', 'paese')
     if paese_id:
-        qs = qs.filter(cliente__paese_id=paese_id)
+        qs = qs.filter(cliente__fatt_paese_id=paese_id)
 
     regione_id = _arg('regione_id', 'regione')
     if regione_id:
-        qs = qs.filter(cliente__regione_id=regione_id)
+        qs = qs.filter(cliente__fatt_provincia__regione_id=regione_id)
 
     provincia_id = _arg('provincia_id', 'provincia')
     if provincia_id:
-        qs = qs.filter(cliente__provincia_id=provincia_id)
+        qs = qs.filter(cliente__fatt_provincia_id=provincia_id)
 
     famiglia_id = _arg('famiglia_id', 'famiglia')
     if famiglia_id:
@@ -174,6 +174,14 @@ def _filtered_ordini(request, *, only_confermato=True, ignore_periodo=False):
     tipologia_id = _arg('tipologia_id', 'tipologia')
     if tipologia_id:
         qs = qs.filter(righe_bottiglie__tipologia_vino_id=tipologia_id).distinct()
+
+    tramite = _arg('tramite')
+    if tramite:
+        qs = qs.filter(tramite=tramite)
+
+    mercato = _arg('mercato')
+    if mercato:
+        qs = qs.filter(mercato=mercato)
 
     return qs
 
@@ -246,14 +254,15 @@ def dashboard_ordini_filtri(request):
     """Ritorna le liste necessarie a popolare i filtri globali del frontend."""
     return Response({
         'clienti': list(
-            Cliente.objects.values('id', 'nome', 'azienda',
-                                   'paese_id', 'regione_id', 'provincia_id')
-                            .order_by('azienda', 'nome')
+            Cliente.objects.values('id', 'numero', 'ragione_sociale',
+                                   'fatt_paese_id', 'fatt_provincia_id')
+                            .order_by('ragione_sociale')
         ),
-        'agenti': list(
-            Agente.objects.values('id', 'nome', 'cognome')
-                          .order_by('cognome', 'nome')
-        ),
+        'agenti': [
+            {**a, 'venditore': f"{a['codice']}_{a['cognome']}"}
+            for a in Agente.objects.values('id', 'codice', 'cognome', 'regione__nome')
+                                    .order_by('codice')
+        ],
         'paesi': list(Paese.objects.values('id', 'nome').order_by('nome')),
         'regioni': list(
             Regione.objects.values('id', 'nome', 'paese_id').order_by('nome')
@@ -270,6 +279,9 @@ def dashboard_ordini_filtri(request):
                 'silos__famiglia_id', 'silos__famiglia__nome',
             ).order_by('silos__famiglia__nome', 'silos__nome')
         ),
+        'tramite_opzioni': [{'value': v, 'label': l} for v, l in Ordine.Tramite.choices],
+        'mercato_opzioni': [{'value': v, 'label': l} for v, l in Ordine.Mercato.choices],
+        'metodo_pagamento_opzioni': [{'value': v, 'label': l} for v, l in Ordine.MetodoPagamento.choices],
     })
 
 
@@ -298,6 +310,8 @@ def dashboard_ordini_commerciale(request):
     bottiglie_p = 0
     n_ordini_p = 0
     n_pagati_p = 0
+    by_tramite = {}
+    by_mercato = {}
     for o in qs_periodo:
         t = _totals_for_order(o)
         fatturato_p += t['imp_netto']
@@ -305,6 +319,14 @@ def dashboard_ordini_commerciale(request):
         n_ordini_p += 1
         if o.fattura_pagata:
             n_pagati_p += 1
+
+        tr = o.get_tramite_display() if o.tramite else 'Non specificato'
+        bt = by_tramite.setdefault(tr, {'canale': tr, 'fatturato': Decimal('0'), 'n_ordini': 0})
+        bt['fatturato'] += t['imp_netto']; bt['n_ordini'] += 1
+
+        mk = o.get_mercato_display() if o.mercato else 'Non specificato'
+        bm = by_mercato.setdefault(mk, {'mercato': mk, 'fatturato': Decimal('0'), 'n_ordini': 0})
+        bm['fatturato'] += t['imp_netto']; bm['n_ordini'] += 1
     n_non_pagati_p = n_ordini_p - n_pagati_p
     perc_pagati = (Decimal(n_pagati_p) / Decimal(n_ordini_p) * Decimal('100')) if n_ordini_p else Decimal('0')
     perc_non_pagati = (Decimal('100') - perc_pagati) if n_ordini_p else Decimal('0')
@@ -369,6 +391,14 @@ def dashboard_ordini_commerciale(request):
             'perc_non_pagati': float(perc_non_pagati.quantize(Decimal('0.1'))),
         },
         'trend_anno': trend,
+        'per_tramite': [
+            {**v, 'fatturato': float(v['fatturato'].quantize(Decimal('0.01')))}
+            for v in sorted(by_tramite.values(), key=lambda r: r['fatturato'], reverse=True)
+        ],
+        'per_mercato': [
+            {**v, 'fatturato': float(v['fatturato'].quantize(Decimal('0.01')))}
+            for v in sorted(by_mercato.values(), key=lambda r: r['fatturato'], reverse=True)
+        ],
     })
 
 
@@ -393,13 +423,14 @@ def dashboard_ordini_clienti(request):
     for o in qs:
         c_id = o.cliente_id
         if c_id not in bucket:
+            c = o.cliente
             bucket[c_id] = {
                 'cliente_id': c_id,
-                'cliente': str(o.cliente) if o.cliente else '—',
-                'azienda': o.cliente.azienda if o.cliente else '',
-                'paese': (o.cliente.paese.nome if o.cliente and o.cliente.paese else ''),
-                'regione': (o.cliente.regione.nome if o.cliente and o.cliente.regione else ''),
-                'provincia': (o.cliente.provincia.nome if o.cliente and o.cliente.provincia else ''),
+                'cliente': str(c) if c else '—',
+                'provincia': (
+                    (c.fatt_provincia.nome if c.fatt_provincia else c.fatt_provincia_testo)
+                    if c else ''
+                ),
                 'fatturato': Decimal('0'),
                 'numero_ordini': 0,
                 'bottiglie': 0,
@@ -420,9 +451,6 @@ def dashboard_ordini_clienti(request):
         rows.append({
             'cliente_id': b['cliente_id'],
             'cliente': b['cliente'],
-            'azienda': b['azienda'],
-            'paese': b['paese'],
-            'regione': b['regione'],
             'provincia': b['provincia'],
             'fatturato': float(b['fatturato'].quantize(Decimal('0.01'))),
             'numero_ordini': b['numero_ordini'],
@@ -565,11 +593,14 @@ def dashboard_ordini_prodotti(request):
                 'famiglia_id': fam.id,
                 'famiglia': fam.nome,
                 'bottiglie': 0,
+                'bottiglie_omaggio': 0,
                 'fatturato': Decimal('0'),
                 'n_ordini': 0,
             })
             t['bottiglie'] += r.quantita
             t['fatturato'] += sub_netto
+            if r.omaggio:
+                t['bottiglie_omaggio'] += r.quantita
             if tv.id not in tip_seen_in_order:
                 t['n_ordini'] += 1
                 tip_seen_in_order.add(tv.id)
@@ -587,26 +618,48 @@ def dashboard_ordini_prodotti(request):
                 f['n_ordini'] += 1
                 fam_seen_in_order.add(fam.id)
 
-    def _fmt(d):
+    def _fmt_tip(d):
+        bott_vendute = d['bottiglie'] - d['bottiglie_omaggio']
+        prezzo_medio = (d['fatturato'] / Decimal(bott_vendute)) if bott_vendute else Decimal('0')
+        valore_omaggio = (Decimal(d['bottiglie_omaggio']) * prezzo_medio).quantize(Decimal('0.01'))
+        return {
+            **d,
+            'bottiglie_vendute': bott_vendute,
+            'fatturato': float(d['fatturato'].quantize(Decimal('0.01'))),
+            'valore_omaggio_equivalente': float(valore_omaggio),
+        }
+
+    def _fmt_fam(d):
         return {**d, 'fatturato': float(d['fatturato'].quantize(Decimal('0.01')))}
 
-    prodotti = sorted((_fmt(v) for v in by_tip.values()),
+    prodotti = sorted((_fmt_tip(v) for v in by_tip.values()),
                       key=lambda r: r['fatturato'], reverse=True)
-    famiglie = sorted((_fmt(v) for v in by_fam.values()),
+    famiglie = sorted((_fmt_fam(v) for v in by_fam.values()),
                       key=lambda r: r['fatturato'], reverse=True)
 
     tot_fat = sum((r['fatturato'] for r in prodotti), 0.0)
     tot_bott = sum((r['bottiglie'] for r in prodotti), 0)
+    tot_bott_omaggio = sum((r['bottiglie_omaggio'] for r in prodotti), 0)
+    tot_valore_omaggio = sum((r['valore_omaggio_equivalente'] for r in prodotti), 0.0)
+
+    top_omaggio = sorted(
+        (p for p in prodotti if p['bottiglie_omaggio'] > 0),
+        key=lambda r: r['bottiglie_omaggio'], reverse=True,
+    )
 
     return Response({
         'totali': {
             'fatturato': round(tot_fat, 2),
             'bottiglie': tot_bott,
+            'bottiglie_vendute': tot_bott - tot_bott_omaggio,
+            'bottiglie_omaggio': tot_bott_omaggio,
+            'valore_omaggio_equivalente': round(tot_valore_omaggio, 2),
             'n_tipologie': len(prodotti),
             'n_famiglie': len(famiglie),
         },
         'prodotti': prodotti,
         'famiglie': famiglie,
+        'top_omaggio': top_omaggio[:10],
     })
 
 
@@ -624,6 +677,8 @@ def dashboard_ordini_pagamenti(request):
       - Totale da incassare (= somma dei totali IVA inclusa degli ordini NON PAGATI)
     """
     qs = _filtered_ordini(request)
+    oggi = timezone.localtime().date()
+    TERMINI_GIORNI = {'30GG': 30, '60GG': 60}
 
     n_pagati = 0
     n_non_pagati = 0
@@ -633,9 +688,15 @@ def dashboard_ordini_pagamenti(request):
     fatturato_non_pagati = Decimal('0')
 
     elenco_da_incassare = []
+    by_metodo = {}
+    provvigioni_bucket = {}
+    fatture_mancanti = []
+    scaduti = []
 
     for o in qs:
         t = _totals_for_order(o)
+
+        # --- Incassato / da incassare -------------------------------
         if o.fattura_pagata:
             n_pagati += 1
             incassato += t['totale']
@@ -654,7 +715,73 @@ def dashboard_ordini_pagamenti(request):
                 'totale': float(t['totale']),
             })
 
+        # --- Ripartizione per metodo di pagamento, pagati/non pagati -
+        metodo = o.get_metodo_pagamento_display() if o.metodo_pagamento else 'Non specificato'
+        bm = by_metodo.setdefault(metodo, {
+            'metodo': metodo, 'n_ordini': 0, 'n_pagati': 0, 'n_non_pagati': 0,
+            'totale': Decimal('0'), 'incassato': Decimal('0'), 'da_incassare': Decimal('0'),
+        })
+        bm['n_ordini'] += 1
+        bm['totale'] += t['totale']
+        if o.fattura_pagata:
+            bm['n_pagati'] += 1
+            bm['incassato'] += t['totale']
+        else:
+            bm['n_non_pagati'] += 1
+            bm['da_incassare'] += t['totale']
+
+        # --- Provvigioni non ancora pagate, per agente ----------------
+        if not o.provvigione_pagata:
+            key = o.agente_id or 0
+            bp = provvigioni_bucket.setdefault(key, {
+                'agente_id': o.agente_id,
+                'agente': str(o.agente) if o.agente else 'Senza agente',
+                'n_ordini': 0, 'fatturato': Decimal('0'),
+            })
+            bp['n_ordini'] += 1
+            bp['fatturato'] += t['imp_netto']
+
+        # --- Fatture mancanti ------------------------------------------
+        if not o.numero_fattura:
+            fatture_mancanti.append({
+                'ordine_id': o.id, 'numero': o.numero, 'data': o.data.isoformat(),
+                'cliente': str(o.cliente) if o.cliente else '—',
+            })
+
+        # --- Scaduti: non pagati oltre il termine 30gg/60gg -------------
+        termine = TERMINI_GIORNI.get(o.metodo_pagamento)
+        if termine and not o.fattura_pagata:
+            base = o.data_fattura or o.data
+            giorni_trascorsi = (oggi - base).days
+            if giorni_trascorsi > termine:
+                scaduti.append({
+                    'ordine_id': o.id, 'numero': o.numero,
+                    'cliente': str(o.cliente) if o.cliente else '—',
+                    'agente': str(o.agente) if o.agente else '',
+                    'metodo_pagamento': metodo,
+                    'data_riferimento': base.isoformat(),
+                    'da_data_fattura': bool(o.data_fattura),
+                    'giorni_trascorsi': giorni_trascorsi,
+                    'giorni_ritardo': giorni_trascorsi - termine,
+                    'totale': float(t['totale']),
+                })
+
     elenco_da_incassare.sort(key=lambda r: r['data'])
+    fatture_mancanti.sort(key=lambda r: r['data'])
+    scaduti.sort(key=lambda r: r['giorni_ritardo'], reverse=True)
+    provvigioni_da_pagare = sorted(
+        (
+            {**v, 'fatturato': float(v['fatturato'].quantize(Decimal('0.01')))}
+            for v in provvigioni_bucket.values()
+        ),
+        key=lambda r: r['fatturato'], reverse=True,
+    )
+    per_metodo = [
+        {**v, 'totale': float(v['totale'].quantize(Decimal('0.01'))),
+         'incassato': float(v['incassato'].quantize(Decimal('0.01'))),
+         'da_incassare': float(v['da_incassare'].quantize(Decimal('0.01')))}
+        for v in sorted(by_metodo.values(), key=lambda r: r['totale'], reverse=True)
+    ]
 
     return Response({
         'n_pagati': n_pagati,
@@ -664,4 +791,89 @@ def dashboard_ordini_pagamenti(request):
         'fatturato_pagati': float(fatturato_pagati.quantize(Decimal('0.01'))),
         'fatturato_non_pagati': float(fatturato_non_pagati.quantize(Decimal('0.01'))),
         'ordini_da_incassare': elenco_da_incassare,
+        'per_metodo_pagamento': per_metodo,
+        'provvigioni_da_pagare': provvigioni_da_pagare,
+        'totale_provvigioni_ordini': sum(r['n_ordini'] for r in provvigioni_da_pagare),
+        'fatture_mancanti': fatture_mancanti,
+        'n_fatture_mancanti': len(fatture_mancanti),
+        'scaduti': scaduti,
+        'n_scaduti': len(scaduti),
+        'totale_scaduto': float(sum((Decimal(str(s['totale'])) for s in scaduti), Decimal('0')).quantize(Decimal('0.01'))),
+    })
+
+
+# ─── Dashboard 6: Logistica (spedizioni e consegne) ───────────────────────
+
+@api_view(['GET'])
+def dashboard_ordini_logistica(request):
+    """
+    Dashboard 6 — Logistica. Filtri globali.
+
+    Usa i flag pacco_spedito / pacco_arrivato e la data_consegna, che le
+    altre dashboard non toccano.
+
+    KPI:
+      - % spediti / consegnati sul totale ordini nel periodo
+      - tempo medio tra data ordine e data consegna (solo ordini consegnati)
+      - elenco ordini confermati non ancora spediti
+      - elenco ordini spediti ma non ancora consegnati (con giorni di attesa)
+    """
+    qs = _filtered_ordini(request)
+    oggi = timezone.localtime().date()
+
+    n_tot = 0
+    n_spediti = 0
+    n_consegnati = 0
+    somma_giorni_consegna = 0
+    n_con_tempo_consegna = 0
+
+    da_spedire = []
+    spediti_non_consegnati = []
+
+    for o in qs:
+        n_tot += 1
+        if o.pacco_spedito:
+            n_spediti += 1
+        else:
+            da_spedire.append({
+                'ordine_id': o.id, 'numero': o.numero, 'data': o.data.isoformat(),
+                'cliente': str(o.cliente) if o.cliente else '—',
+                'agente': str(o.agente) if o.agente else '',
+                'giorni_da_ordine': (oggi - o.data).days,
+            })
+
+        if o.pacco_arrivato:
+            n_consegnati += 1
+            if o.data_consegna:
+                somma_giorni_consegna += (o.data_consegna - o.data).days
+                n_con_tempo_consegna += 1
+        elif o.pacco_spedito:
+            spediti_non_consegnati.append({
+                'ordine_id': o.id, 'numero': o.numero, 'data': o.data.isoformat(),
+                'cliente': str(o.cliente) if o.cliente else '—',
+                'agente': str(o.agente) if o.agente else '',
+                'tracking_number': o.tracking_number,
+                'giorni_da_ordine': (oggi - o.data).days,
+            })
+
+    da_spedire.sort(key=lambda r: r['giorni_da_ordine'], reverse=True)
+    spediti_non_consegnati.sort(key=lambda r: r['giorni_da_ordine'], reverse=True)
+
+    perc_spediti = (n_spediti / n_tot * 100) if n_tot else 0.0
+    perc_consegnati = (n_consegnati / n_tot * 100) if n_tot else 0.0
+    tempo_medio_consegna = (
+        round(somma_giorni_consegna / n_con_tempo_consegna, 1) if n_con_tempo_consegna else None
+    )
+
+    return Response({
+        'n_ordini': n_tot,
+        'n_spediti': n_spediti,
+        'n_consegnati': n_consegnati,
+        'n_da_spedire': len(da_spedire),
+        'n_spediti_non_consegnati': len(spediti_non_consegnati),
+        'perc_spediti': round(perc_spediti, 1),
+        'perc_consegnati': round(perc_consegnati, 1),
+        'tempo_medio_consegna_giorni': tempo_medio_consegna,
+        'da_spedire': da_spedire,
+        'spediti_non_consegnati': spediti_non_consegnati,
     })

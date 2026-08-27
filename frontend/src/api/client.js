@@ -146,6 +146,8 @@ export const ordini = {
   delete: (id) => api.delete(`/ordini/${id}/`),
   annulla: (id) => api.post(`/ordini/${id}/annulla/`).then(r => r.data),
   ripristina: (id) => api.post(`/ordini/${id}/ripristina/`).then(r => r.data),
+  pdfUrl: (id) => `${API_BASE}/ordini/${id}/pdf/`,
+  pdfDdtUrl: (id) => `${API_BASE}/ordini/${id}/pdf_ddt/`,
 };
 
 // ─── Dashboard Ordini ────────────────────────────────────────────────────
@@ -157,6 +159,7 @@ export const dashboardOrdini = {
   agenti:      (params) => api.get('/dashboard-ordini/agenti/',      { params }).then(r => r.data),
   prodotti:    (params) => api.get('/dashboard-ordini/prodotti/',    { params }).then(r => r.data),
   pagamenti:   (params) => api.get('/dashboard-ordini/pagamenti/',   { params }).then(r => r.data),
+  logistica:   (params) => api.get('/dashboard-ordini/logistica/',   { params }).then(r => r.data),
 };
 
 export default api;

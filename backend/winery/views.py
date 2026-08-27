@@ -1,6 +1,7 @@
 from decimal import Decimal
 from django.db import transaction
 from django.db.models import Sum
+from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import viewsets, status
 from rest_framework.decorators import api_view, action
@@ -27,6 +28,8 @@ from .serializers import (
     OrdineSerializer, OrdineCreateSerializer,
     PaeseSerializer, RegioneSerializer, ProvinciaSerializer, CittaSerializer,
 )
+from .pdf_ordine import genera_pdf_ordine
+from .pdf_ddt import genera_pdf_ddt
 
 
 # ─── Materiali ViewSets ───────────────────────────────────────────────────
@@ -1571,7 +1574,7 @@ class OrdineViewSet(viewsets.ModelViewSet):
             return Response({'errors': errori}, status=400)
 
         with transaction.atomic():
-            ordine = Ordine.objects.create(
+            ordine_kwargs = dict(
                 cliente=cliente,
                 agente=agente,
                 sconto_percentuale=d.get('sconto_percentuale') or Decimal('0'),
@@ -1583,6 +1586,24 @@ class OrdineViewSet(viewsets.ModelViewSet):
                 stato=Ordine.Stato.CONFERMATO,
                 note=d.get('note') or '',
             )
+            if d.get('data'):
+                ordine_kwargs['data'] = d['data']
+            for campo in [
+                'tramite', 'rating', 'mercato',
+                'provincia_testo', 'citta_testo', 'cap', 'via', 'civico',
+                'piva', 'codice_univoco', 'pec', 'telefono_fatturazione', 'email',
+                'sped_provincia_testo', 'sped_citta_testo', 'sped_cap', 'sped_via', 'sped_civico',
+                'sped_referente', 'sped_telefono', 'chiusura_settimanale',
+                'metodo_pagamento', 'numero_fattura', 'data_fattura',
+                'data_pagamento', 'provvigione_pagata',
+            ]:
+                if campo in d:
+                    ordine_kwargs[campo] = d[campo]
+            for campo_id in ['provincia_id', 'citta_id', 'sped_provincia_id', 'sped_citta_id']:
+                if d.get(campo_id):
+                    ordine_kwargs[campo_id] = d[campo_id]
+
+            ordine = Ordine.objects.create(**ordine_kwargs)
 
             for r in d['righe_bottiglie']:
                 RigaOrdineBottiglia.objects.create(
@@ -1590,6 +1611,7 @@ class OrdineViewSet(viewsets.ModelViewSet):
                     tipologia_vino_id=r['tipologia_vino_id'],
                     ha_etichetta=r['ha_etichetta'],
                     ha_capsula=r['ha_capsula'],
+                    omaggio=r.get('omaggio', False),
                     quantita=r['quantita'],
                     prezzo_unitario=r['prezzo_unitario'],
                 )
@@ -1648,16 +1670,30 @@ class OrdineViewSet(viewsets.ModelViewSet):
                         return Response({'error': 'Agente non trovato'}, status=404)
 
             for campo in ['sconto_percentuale', 'aliquota_iva', 'tracking_number',
-                          'pacco_spedito', 'pacco_arrivato', 'fattura_pagata', 'note']:
+                          'pacco_spedito', 'pacco_arrivato', 'fattura_pagata', 'note',
+                          'data', 'tramite', 'rating', 'mercato',
+                          'provincia_testo', 'citta_testo', 'cap', 'via', 'civico',
+                          'piva', 'codice_univoco', 'pec', 'telefono_fatturazione', 'email',
+                          'sped_provincia_testo', 'sped_citta_testo', 'sped_cap', 'sped_via', 'sped_civico',
+                          'sped_referente', 'sped_telefono', 'chiusura_settimanale',
+                          'metodo_pagamento', 'numero_fattura', 'data_fattura',
+                          'data_pagamento', 'provvigione_pagata']:
                 if campo in data:
                     setattr(ordine, campo, data[campo])
+
+            for campo_id, campo_attr in [
+                ('provincia_id', 'provincia'), ('citta_id', 'citta'),
+                ('sped_provincia_id', 'sped_provincia'), ('sped_citta_id', 'sped_citta'),
+            ]:
+                if campo_id in data:
+                    setattr(ordine, f'{campo_attr}_id', data[campo_id] or None)
 
             # ---- Ricostruzione righe ----------------------------------
             if ricostruisci_righe:
                 nuove_bott = data.get(
                     'righe_bottiglie',
                     list(ordine.righe_bottiglie.values(
-                        'tipologia_vino_id', 'ha_etichetta', 'ha_capsula',
+                        'tipologia_vino_id', 'ha_etichetta', 'ha_capsula', 'omaggio',
                         'quantita', 'prezzo_unitario',
                     ))
                 )
@@ -1673,6 +1709,7 @@ class OrdineViewSet(viewsets.ModelViewSet):
                         'tipologia_vino_id': int(r.get('tipologia_vino_id') or r.get('tipologia_vino')),
                         'ha_etichetta': bool(r.get('ha_etichetta', True)),
                         'ha_capsula': bool(r.get('ha_capsula', True)),
+                        'omaggio': bool(r.get('omaggio', False)),
                         'quantita': int(r['quantita']),
                         'prezzo_unitario': Decimal(str(r['prezzo_unitario'])),
                     })
@@ -1714,6 +1751,7 @@ class OrdineViewSet(viewsets.ModelViewSet):
                             tipologia_vino_id=r['tipologia_vino_id'],
                             ha_etichetta=r['ha_etichetta'],
                             ha_capsula=r['ha_capsula'],
+                            omaggio=r.get('omaggio', False),
                             quantita=r['quantita'],
                             prezzo_unitario=r['prezzo_unitario'],
                         )
@@ -1734,6 +1772,7 @@ class OrdineViewSet(viewsets.ModelViewSet):
                             tipologia_vino_id=r['tipologia_vino_id'],
                             ha_etichetta=r['ha_etichetta'],
                             ha_capsula=r['ha_capsula'],
+                            omaggio=r.get('omaggio', False),
                             quantita=r['quantita'],
                             prezzo_unitario=r['prezzo_unitario'],
                         )
@@ -1779,6 +1818,24 @@ class OrdineViewSet(viewsets.ModelViewSet):
 
         ordine.refresh_from_db()
         return Response(OrdineSerializer(ordine).data)
+
+    @action(detail=True, methods=['get'])
+    def pdf(self, request, pk=None):
+        """Genera al volo il PDF ordine con i dati correnti."""
+        ordine = self.get_object()
+        buffer = genera_pdf_ordine(ordine)
+        response = HttpResponse(buffer, content_type='application/pdf')
+        response['Content-Disposition'] = f'attachment; filename="ordine_{ordine.numero}.pdf"'
+        return response
+
+    @action(detail=True, methods=['get'])
+    def pdf_ddt(self, request, pk=None):
+        """Genera al volo il PDF Documento di Trasporto con i dati correnti."""
+        ordine = self.get_object()
+        buffer = genera_pdf_ddt(ordine)
+        response = HttpResponse(buffer, content_type='application/pdf')
+        response['Content-Disposition'] = f'attachment; filename="ddt_ordine_{ordine.numero}.pdf"'
+        return response
 
     @action(detail=True, methods=['post'])
     def ripristina(self, request, pk=None):

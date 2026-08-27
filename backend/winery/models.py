@@ -1,6 +1,8 @@
+from datetime import date
 from decimal import Decimal
 from django.db import models
 from django.core.validators import MinValueValidator
+from django.utils import timezone
 
 
 # ─── MATERIALI (tipologie gestite dall'utente) ─────────────────────────────
@@ -375,58 +377,103 @@ class Citta(models.Model):
 # ─── ANAGRAFICHE: Clienti e Agenti ────────────────────────────────────────
 
 class Cliente(models.Model):
-    """Anagrafica cliente (azienda o privato)."""
-    nome = models.CharField(max_length=200, help_text="Nome referente / privato")
-    azienda = models.CharField(max_length=200, blank=True, default='')
+    """
+    Anagrafica cliente, strutturata in 3 sezioni:
+    INFO, DATI FATTURAZIONE, DATI SPEDIZIONE.
 
-    # Indirizzo strutturato
-    paese = models.ForeignKey(Paese, on_delete=models.PROTECT,
-                              related_name='clienti', null=True, blank=True)
-    regione = models.ForeignKey(Regione, on_delete=models.PROTECT,
-                                related_name='clienti', null=True, blank=True)
-    provincia = models.ForeignKey(Provincia, on_delete=models.PROTECT,
-                                  related_name='clienti', null=True, blank=True)
-    citta = models.ForeignKey(Citta, on_delete=models.PROTECT,
-                              related_name='clienti', null=True, blank=True)
-    cap = models.CharField(max_length=10, blank=True, default='')
-    via = models.CharField(max_length=300, blank=True, default='',
-                           help_text="Via, numero civico")
+    Per gli indirizzi: se il paese è l'Italia si usa la gerarchia geografica
+    (regione → provincia → città, con elenco); per l'estero provincia e città
+    sono testo libero (nessun dato geografico strutturato disponibile).
+    """
 
-    # Campo legacy per dati pre-migrazione
-    legacy_indirizzo = models.CharField(max_length=300, blank=True, default='',
-                                        help_text="Indirizzo legacy (per dati pre-migrazione geografica)")
+    # ── INFO ────────────────────────────────────────────────────────────
+    numero = models.PositiveIntegerField(unique=True, editable=False)
+    agente = models.ForeignKey('Agente', on_delete=models.SET_NULL,
+                               related_name='clienti', null=True, blank=True)
 
-    partita_iva = models.CharField(max_length=30, blank=True, default='')
-    telefono = models.CharField(max_length=30, blank=True, default='')
-    email = models.EmailField(blank=True, default='')
-    note = models.TextField(blank=True, default='')
+    # ── DATI FATTURAZIONE ───────────────────────────────────────────────
+    ragione_sociale = models.CharField(max_length=200, blank=True, default='')
+    rating = models.CharField(max_length=50, blank=True, default='',
+                              help_text="Numero o testo libero")
+
+    fatt_paese = models.ForeignKey(Paese, on_delete=models.PROTECT,
+                                   related_name='clienti_fatturazione', null=True, blank=True)
+    fatt_provincia = models.ForeignKey(Provincia, on_delete=models.PROTECT,
+                                       related_name='clienti_fatturazione', null=True, blank=True)
+    fatt_citta = models.ForeignKey(Citta, on_delete=models.PROTECT,
+                                   related_name='clienti_fatturazione', null=True, blank=True)
+    fatt_provincia_testo = models.CharField(max_length=120, blank=True, default='',
+                                            help_text="Provincia/stato per indirizzi esteri")
+    fatt_citta_testo = models.CharField(max_length=120, blank=True, default='',
+                                        help_text="Città per indirizzi esteri")
+    fatt_cap = models.CharField(max_length=10, blank=True, default='')
+    fatt_via = models.CharField(max_length=300, blank=True, default='')
+    fatt_civico = models.CharField(max_length=20, blank=True, default='')
+
+    piva = models.CharField(max_length=30, blank=True, default='', verbose_name="P.IVA")
+    codice_univoco = models.CharField(max_length=20, blank=True, default='')
+    pec = models.EmailField(blank=True, default='', verbose_name="PEC")
+    fatt_telefono = models.CharField(max_length=30, blank=True, default='',
+                                     verbose_name="Telefono fatturazione")
+    fatt_email = models.EmailField(blank=True, default='')
+
+    # ── DATI SPEDIZIONE ─────────────────────────────────────────────────
+    sped_paese = models.ForeignKey(Paese, on_delete=models.PROTECT,
+                                   related_name='clienti_spedizione', null=True, blank=True)
+    sped_provincia = models.ForeignKey(Provincia, on_delete=models.PROTECT,
+                                       related_name='clienti_spedizione', null=True, blank=True)
+    sped_citta = models.ForeignKey(Citta, on_delete=models.PROTECT,
+                                   related_name='clienti_spedizione', null=True, blank=True)
+    sped_provincia_testo = models.CharField(max_length=120, blank=True, default='',
+                                            help_text="Provincia/stato per indirizzi esteri")
+    sped_citta_testo = models.CharField(max_length=120, blank=True, default='',
+                                        help_text="Città per indirizzi esteri")
+    sped_cap = models.CharField(max_length=10, blank=True, default='')
+    sped_via = models.CharField(max_length=300, blank=True, default='')
+    sped_civico = models.CharField(max_length=20, blank=True, default='')
+
+    referente_ordine = models.CharField(max_length=150, blank=True, default='',
+                                        verbose_name="Nome referente ordine")
+    sped_telefono = models.CharField(max_length=30, blank=True, default='',
+                                     verbose_name="Numero di telefono spedizione")
+    chiusura_settimanale = models.JSONField(default=list, blank=True,
+                                            help_text="Giorni di chiusura settimanale (elenco di codici, es. ['LUN', 'MER'])")
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         verbose_name_plural = "Clienti"
-        ordering = ['azienda', 'nome']
+        ordering = ['-numero']
+
+    def save(self, *args, **kwargs):
+        if not self.pk and not self.numero:
+            last = Cliente.objects.order_by('-numero').first()
+            self.numero = (last.numero + 1) if last else 1
+        super().save(*args, **kwargs)
 
     def __str__(self):
-        if self.azienda:
-            return f"{self.azienda} — {self.nome}"
-        return self.nome
+        return self.ragione_sociale or f"Cliente #{self.numero}"
 
 
 class Agente(models.Model):
     """Anagrafica agente/rappresentante associabile a un ordine."""
-    nome = models.CharField(max_length=120)
+    codice = models.CharField(max_length=10, help_text="Codice numerico, es. 001")
     cognome = models.CharField(max_length=120)
-    telefono = models.CharField(max_length=30, blank=True, default='')
-    email = models.EmailField(blank=True, default='')
-    note = models.TextField(blank=True, default='')
+    regione = models.ForeignKey(Regione, on_delete=models.PROTECT,
+                                related_name='agenti', null=True, blank=True)
+    province = models.ManyToManyField(Provincia, related_name='agenti', blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         verbose_name_plural = "Agenti"
-        ordering = ['cognome', 'nome']
+        ordering = ['codice']
+
+    @property
+    def venditore(self):
+        return f"{self.codice}_{self.cognome}"
 
     def __str__(self):
-        return f"{self.cognome} {self.nome}"
+        return self.venditore
 
 
 # ─── ORDINI ───────────────────────────────────────────────────────────────
@@ -435,15 +482,39 @@ class Ordine(models.Model):
     """
     Ordine cliente. Quando in stato CONFERMATO scarica dal magazzino bottiglie
     e gadget. Se ANNULLATO ripristina le quantità.
+
+    I dati anagrafici/fiscali e di spedizione sono uno SNAPSHOT copiato dal
+    Cliente al momento della creazione (precompilato in automatico), ma
+    restano modificabili per il singolo ordine senza toccare l'anagrafica
+    cliente originale.
     """
 
     class Stato(models.TextChoices):
         CONFERMATO = 'CONFERMATO', 'Confermato'
         ANNULLATO = 'ANNULLATO', 'Annullato'
 
-    numero = models.PositiveIntegerField(unique=True, editable=False)
-    data = models.DateTimeField(auto_now_add=True)
+    class Tramite(models.TextChoices):
+        AGENTE = 'AGENTE', 'Agente'
+        DIRETTO = 'DIRETTO', 'Diretto'
+        DISTRIBUTORE = 'DISTRIBUTORE', 'Distributore'
+
+    class Mercato(models.TextChoices):
+        ITALIA = 'ITALIA', 'Italia'
+        ESTERO = 'ESTERO', 'Estero'
+
+    class MetodoPagamento(models.TextChoices):
+        GG30 = '30GG', '30 gg'
+        GG60 = '60GG', '60 gg'
+        ANTICIPATO = 'ANTICIPATO', 'Anticipato'
+        CONTRASSEGNO = 'CONTRASSEGNO', 'Contrassegno'
+
+    # ── DATI GENERALI ───────────────────────────────────────────────────
+    numero = models.PositiveIntegerField(unique=True, editable=False,
+                                         help_text="Formato YYNNNN: anno a 2 cifre + progressivo annuale")
+    data = models.DateField(default=date.today)
     data_aggiornamento = models.DateTimeField(auto_now=True)
+
+    tramite = models.CharField(max_length=20, choices=Tramite.choices, blank=True, default='')
 
     cliente = models.ForeignKey(
         Cliente, on_delete=models.PROTECT, related_name='ordini'
@@ -452,6 +523,43 @@ class Ordine(models.Model):
         Agente, on_delete=models.SET_NULL, null=True, blank=True, related_name='ordini'
     )
 
+    # Snapshot dati fatturazione cliente (precompilati, modificabili per ordine)
+    rating = models.CharField(max_length=50, blank=True, default='')
+    mercato = models.CharField(max_length=10, choices=Mercato.choices, blank=True, default='')
+    provincia = models.ForeignKey(Provincia, on_delete=models.PROTECT,
+                                  related_name='ordini', null=True, blank=True)
+    citta = models.ForeignKey(Citta, on_delete=models.PROTECT,
+                              related_name='ordini', null=True, blank=True)
+    provincia_testo = models.CharField(max_length=120, blank=True, default='',
+                                       help_text="Provincia/stato per indirizzi esteri")
+    citta_testo = models.CharField(max_length=120, blank=True, default='',
+                                   help_text="Città per indirizzi esteri")
+    cap = models.CharField(max_length=10, blank=True, default='')
+    via = models.CharField(max_length=300, blank=True, default='')
+    civico = models.CharField(max_length=20, blank=True, default='')
+    piva = models.CharField(max_length=30, blank=True, default='', verbose_name="P.IVA")
+    codice_univoco = models.CharField(max_length=20, blank=True, default='')
+    pec = models.EmailField(blank=True, default='', verbose_name="PEC")
+    telefono_fatturazione = models.CharField(max_length=30, blank=True, default='')
+    email = models.EmailField(blank=True, default='')
+
+    # Snapshot dati spedizione cliente (precompilati, modificabili per ordine)
+    sped_provincia = models.ForeignKey(Provincia, on_delete=models.PROTECT,
+                                       related_name='ordini_spedizione', null=True, blank=True)
+    sped_citta = models.ForeignKey(Citta, on_delete=models.PROTECT,
+                                   related_name='ordini_spedizione', null=True, blank=True)
+    sped_provincia_testo = models.CharField(max_length=120, blank=True, default='')
+    sped_citta_testo = models.CharField(max_length=120, blank=True, default='')
+    sped_cap = models.CharField(max_length=10, blank=True, default='')
+    sped_via = models.CharField(max_length=300, blank=True, default='')
+    sped_civico = models.CharField(max_length=20, blank=True, default='')
+    sped_referente = models.CharField(max_length=150, blank=True, default='',
+                                      verbose_name="Nome referente ordine")
+    sped_telefono = models.CharField(max_length=30, blank=True, default='')
+    chiusura_settimanale = models.JSONField(default=list, blank=True,
+                                            help_text="Giorni di chiusura settimanale (elenco di codici)")
+
+    # ── DATI ECONOMICI ──────────────────────────────────────────────────
     sconto_percentuale = models.DecimalField(
         max_digits=5, decimal_places=2, default=Decimal('0'),
         validators=[MinValueValidator(0)],
@@ -462,13 +570,21 @@ class Ordine(models.Model):
         validators=[MinValueValidator(0)],
         help_text="Aliquota IVA in percentuale (es: 22 = 22%)"
     )
+    metodo_pagamento = models.CharField(max_length=20, choices=MetodoPagamento.choices,
+                                        blank=True, default='')
 
+    # ── FATTURAZIONE E PAGAMENTO ────────────────────────────────────────
+    numero_fattura = models.CharField(max_length=50, blank=True, default='')
+    data_fattura = models.DateField(null=True, blank=True)
+    # "Merce inviata / Consegnata / Saldata" del capitolato = i flag già esistenti.
     tracking_number = models.CharField(max_length=100, blank=True, default='')
-    # I due flag di spedizione restano indipendenti: si può segnare l'arrivo di
-    # un pacco consegnato a mano, mai "spedito" in senso stretto.
-    pacco_spedito = models.BooleanField(default=False)
-    pacco_arrivato = models.BooleanField(default=False)
-    fattura_pagata = models.BooleanField(default=False)
+    pacco_spedito = models.BooleanField(default=False, verbose_name="Merce inviata")
+    pacco_arrivato = models.BooleanField(default=False, verbose_name="Consegnata")
+    fattura_pagata = models.BooleanField(default=False, verbose_name="Saldata")
+    data_consegna = models.DateField(null=True, blank=True, editable=False,
+                                     help_text="Impostata automaticamente quando l'ordine viene segnato Consegnato")
+    data_pagamento = models.DateField(null=True, blank=True)
+    provvigione_pagata = models.BooleanField(default=False)
 
     stato = models.CharField(max_length=20, choices=Stato.choices, default=Stato.CONFERMATO)
     data_annullamento = models.DateTimeField(null=True, blank=True)
@@ -477,16 +593,38 @@ class Ordine(models.Model):
 
     class Meta:
         verbose_name_plural = "Ordini"
-        ordering = ['-data']
+        ordering = ['-data', '-numero']
 
     def __str__(self):
         return f"Ordine #{self.numero} — {self.cliente}"
 
     def save(self, *args, **kwargs):
         if not self.pk and not self.numero:
-            last = Ordine.objects.order_by('-numero').first()
-            self.numero = (last.numero + 1) if last else 1
+            anno = timezone.now().year % 100
+            base = anno * 10000
+            ultimo = Ordine.objects.filter(numero__gte=base, numero__lt=base + 10000) \
+                                    .order_by('-numero').first()
+            progressivo = (ultimo.numero - base + 1) if ultimo else 1
+            self.numero = base + progressivo
+
+        # "Giorni passati dalla consegna": la data di consegna si fissa da sola
+        # al primo passaggio a Consegnato, e si libera se il flag viene tolto.
+        if self.pk:
+            precedente = Ordine.objects.filter(pk=self.pk).values('pacco_arrivato').first()
+            if precedente and not precedente['pacco_arrivato'] and self.pacco_arrivato and not self.data_consegna:
+                self.data_consegna = timezone.now().date()
+            elif not self.pacco_arrivato:
+                self.data_consegna = None
+        elif self.pacco_arrivato and not self.data_consegna:
+            self.data_consegna = timezone.now().date()
+
         super().save(*args, **kwargs)
+
+    @property
+    def giorni_da_consegna(self):
+        if not self.data_consegna:
+            return None
+        return (timezone.now().date() - self.data_consegna).days
 
     # --- Calcoli totali (proprietà a runtime) -----------------------------
 
@@ -504,7 +642,7 @@ class Ordine(models.Model):
 
     @property
     def imponibile_netto(self):
-        """Imponibile dopo lo sconto, senza IVA."""
+        """Imponibile dopo lo sconto, senza IVA. ("Netto Ordine")"""
         return (self.imponibile_lordo - self.importo_sconto).quantize(Decimal('0.01'))
 
     @property
@@ -513,8 +651,28 @@ class Ordine(models.Model):
 
     @property
     def totale(self):
-        """Totale finale IVA inclusa."""
+        """Totale finale IVA inclusa. ("Valore Ordine")"""
         return (self.imponibile_netto + self.importo_iva).quantize(Decimal('0.01'))
+
+    # --- Quantità e prezzo medio (proprietà a runtime) ---------------------
+
+    @property
+    def qta_non_omaggio(self):
+        return sum((r.quantita for r in self.righe_bottiglie.all() if not r.omaggio), 0)
+
+    @property
+    def qta_omaggio(self):
+        return sum((r.quantita for r in self.righe_bottiglie.all() if r.omaggio), 0)
+
+    @property
+    def qta_totale(self):
+        return self.qta_non_omaggio + self.qta_omaggio
+
+    @property
+    def prezzo_medio(self):
+        """Prezzo medio per bottiglia, calcolato sul Netto Ordine (post sconto, no IVA)."""
+        q = self.qta_totale
+        return (self.imponibile_netto / q).quantize(Decimal('0.01')) if q else Decimal('0')
 
 
 class RigaOrdineBottiglia(models.Model):
@@ -527,6 +685,8 @@ class RigaOrdineBottiglia(models.Model):
     )
     ha_etichetta = models.BooleanField(default=True)
     ha_capsula = models.BooleanField(default=True)
+    omaggio = models.BooleanField(default=False,
+                                  help_text="Riga omaggio: stessa tipologia vino può avere una riga pagata e una omaggio")
     quantita = models.PositiveIntegerField(validators=[MinValueValidator(1)])
     prezzo_unitario = models.DecimalField(
         max_digits=10, decimal_places=2,
