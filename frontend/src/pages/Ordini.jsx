@@ -495,9 +495,27 @@ function OrdineForm({ editingOrdine, clientiList, agentiList, gadgetList, bottig
     fattura_pagata: editingOrdine?.fattura_pagata ?? false,
     data_pagamento: editingOrdine?.data_pagamento || '',
     provvigione_pagata: editingOrdine?.provvigione_pagata ?? false,
+    data_pagamento_provvigione: editingOrdine?.data_pagamento_provvigione || '',
+    saldo_con_assegno: editingOrdine?.saldo_con_assegno ?? false,
+    assegno_in_possesso: editingOrdine?.assegno_in_possesso ?? false,
+    assegno_data: editingOrdine?.assegno_data || '',
+    assegno_importo: editingOrdine?.assegno_importo ?? '',
+    assegno_versato: editingOrdine?.assegno_versato ?? false,
+    assegno_data_versamento: editingOrdine?.assegno_data_versamento || '',
+    assegno_accreditato: editingOrdine?.assegno_accreditato ?? false,
+    assegno_data_accredito: editingOrdine?.assegno_data_accredito || '',
+    cassa_legno_1_5l: editingOrdine?.cassa_legno_1_5l ?? false,
     note: editingOrdine?.note || '',
   }));
   const set = (key, value) => setForm(f => ({ ...f, [key]: value }));
+
+  // Se il saldo è con assegno, "Saldata" può diventare vera solo a incasso
+  // avvenuto (l'assegno potrebbe essere rifiutato in banca) — stesso enforcement del backend.
+  const saldabile = !form.saldo_con_assegno || form.assegno_accreditato;
+  useEffect(() => {
+    if (!saldabile && form.fattura_pagata) set('fattura_pagata', false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saldabile]);
 
   // Righe bottiglie e gadget
   const [righeBott, setRigheBott] = useState(() => {
@@ -579,6 +597,18 @@ function OrdineForm({ editingOrdine, clientiList, agentiList, gadgetList, bottig
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clienteId]);
 
+  // Storico prezzi per tipologia vino: ultimi 3 prezzi praticati a questo cliente,
+  // usato per suggerire il prezzo mentre si compilano le righe prodotto.
+  const [storicoPrezzi, setStoricoPrezzi] = useState({});
+  useEffect(() => {
+    if (!clienteId) { setStoricoPrezzi({}); return; }
+    let attivo = true;
+    clienti.storicoPrezzi(clienteId, editingOrdine?.id)
+      .then(data => { if (attivo) setStoricoPrezzi(data); })
+      .catch(() => { if (attivo) setStoricoPrezzi({}); });
+    return () => { attivo = false; };
+  }, [clienteId, editingOrdine?.id]);
+
   // Calcolo totali real-time
   const imponibileLordo = useMemo(() => {
     return righeBott.reduce((acc, r) => {
@@ -605,6 +635,14 @@ function OrdineForm({ editingOrdine, clientiList, agentiList, gadgetList, bottig
   );
   const qtaTotale = qtaNonOmaggio + qtaOmaggio;
   const prezzoMedio = qtaTotale ? imponibileNetto / qtaTotale : 0;
+
+  // Alcune righe usano di norma il cartone da 3 (1.5L): per queste l'utente può
+  // scegliere di sostituirlo con la Cassa Legno 1.5L in fase di spedizione.
+  const haBottiglieCartone3_1_5L = useMemo(() => righeBott.some(r => {
+    if (!r.tipologia_vino_id) return false;
+    const b = bottiglieDisponibili.find(x => x.tipologia_vino_id === Number(r.tipologia_vino_id));
+    return b?.tipo_cartone_nome === '3 Bottiglie 1.5l';
+  }), [righeBott, bottiglieDisponibili]);
 
   // Funzioni manipolazione righe bottiglie
   const updateRigaBott = (idx, patch) => {
@@ -758,6 +796,16 @@ function OrdineForm({ editingOrdine, clientiList, agentiList, gadgetList, bottig
         fattura_pagata: form.fattura_pagata,
         data_pagamento: form.data_pagamento || null,
         provvigione_pagata: form.provvigione_pagata,
+        data_pagamento_provvigione: form.data_pagamento_provvigione || null,
+        saldo_con_assegno: form.saldo_con_assegno,
+        assegno_in_possesso: form.assegno_in_possesso,
+        assegno_data: form.assegno_data || null,
+        assegno_importo: form.assegno_importo === '' ? null : Number(form.assegno_importo),
+        assegno_versato: form.assegno_versato,
+        assegno_data_versamento: form.assegno_data_versamento || null,
+        assegno_accreditato: form.assegno_accreditato,
+        assegno_data_accredito: form.assegno_data_accredito || null,
+        cassa_legno_1_5l: form.cassa_legno_1_5l,
         note: form.note,
         righe_bottiglie: mergedBott.map(r => ({
           tipologia_vino_id: Number(r.tipologia_vino_id),
@@ -1005,6 +1053,22 @@ function OrdineForm({ editingOrdine, clientiList, agentiList, gadgetList, bottig
                       placeholder="0.00" disabled={r.omaggio}
                       value={r.prezzo_unitario}
                       onChange={e => updateRigaBott(idx, { prezzo_unitario: e.target.value })} />
+                    {r.tipologia_vino_id && storicoPrezzi[r.tipologia_vino_id]?.length > 0 && (
+                      <p className="text-xs mt-1 text-bark-500">
+                        Storico: {storicoPrezzi[r.tipologia_vino_id].map((v, i) => (
+                          <span key={i}>
+                            {i > 0 && ', '}
+                            <button type="button"
+                              className="underline decoration-dotted hover:text-wine-600"
+                              title={`Ordine #${v.numero_ordine} del ${fmtDateShort(v.data)}`}
+                              onClick={() => updateRigaBott(idx, { prezzo_unitario: v.prezzo_unitario })}>
+                              {fmtCurrency(v.prezzo_unitario)}
+                            </button>
+                            {' '}({fmtDateShort(v.data)})
+                          </span>
+                        ))}
+                      </p>
+                    )}
                   </div>
                   <div className="col-span-4 sm:col-span-2">
                     <label className="label text-xs">Omaggio</label>
@@ -1042,6 +1106,18 @@ function OrdineForm({ editingOrdine, clientiList, agentiList, gadgetList, bottig
             <p className="text-xs text-bark-400">
               Puoi aggiungere due righe per lo stesso vino: una a pagamento e una in omaggio.
             </p>
+
+            {haBottiglieCartone3_1_5L && (
+              <div className="border border-bark-200 rounded-lg p-3 bg-bark-50/60">
+                <SiNoField label="Sostituire cartone da 3 (1.5L) con Cassa Legno 1.5L"
+                  value={form.cassa_legno_1_5l} onChange={v => set('cassa_legno_1_5l', v)} />
+                <p className="text-xs text-bark-500 mt-2">
+                  Di norma le bottiglie da 1.5L vengono spedite nel cartone da 3. Se questo ordine
+                  va spedito nella Cassa Legno 1.5L, i cartoni da 3 non utilizzati torneranno in
+                  magazzino e verranno scalate le casse legno necessarie.
+                </p>
+              </div>
+            )}
           </div>
         </SezioneCard>
 
@@ -1121,14 +1197,69 @@ function OrdineForm({ editingOrdine, clientiList, agentiList, gadgetList, bottig
               <input type="date" className="input-field"
                 value={form.data_pagamento} onChange={e => set('data_pagamento', e.target.value)} />
             </div>
+            <div>
+              <label className="label text-xs flex items-center gap-1"><Calendar className="w-3.5 h-3.5" /> Data pagamento provvigione</label>
+              <input type="date" className="input-field"
+                value={form.data_pagamento_provvigione} onChange={e => set('data_pagamento_provvigione', e.target.value)} />
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
             <SiNoField label="Merce inviata" value={form.pacco_spedito} onChange={v => set('pacco_spedito', v)} />
             <SiNoField label="Consegnata" value={form.pacco_arrivato} onChange={v => set('pacco_arrivato', v)} />
-            <SiNoField label="Saldata" value={form.fattura_pagata} onChange={v => set('fattura_pagata', v)} />
+            <div>
+              <SiNoField label="Saldata" value={form.fattura_pagata}
+                onChange={v => saldabile && set('fattura_pagata', v)} disabled={!saldabile} />
+              {!saldabile && (
+                <p className="text-xs text-amber-600 mt-1">Attendi l'accredito dell'assegno</p>
+              )}
+            </div>
             <SiNoField label="Provvigione pagata" value={form.provvigione_pagata} onChange={v => set('provvigione_pagata', v)} />
           </div>
+
+          <div className="mb-4">
+            <SiNoField label="Saldo con assegno" value={form.saldo_con_assegno} onChange={v => set('saldo_con_assegno', v)} />
+          </div>
+
+          {form.saldo_con_assegno && (
+            <div className="border border-bark-200 rounded-lg p-3 bg-bark-50/60 mb-4 space-y-3">
+              <p className="text-xs font-semibold text-bark-600 uppercase tracking-wide">Assegno</p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <SiNoField label="In possesso" value={form.assegno_in_possesso}
+                  onChange={v => set('assegno_in_possesso', v)} />
+                <div>
+                  <label className="label text-xs">Data scritta sull'assegno</label>
+                  <input type="date" className="input-field"
+                    value={form.assegno_data} onChange={e => set('assegno_data', e.target.value)} />
+                </div>
+                <div>
+                  <label className="label text-xs">Importo assegno</label>
+                  <input type="number" step="0.01" min="0" className="input-field" placeholder="0.00"
+                    value={form.assegno_importo} onChange={e => set('assegno_importo', e.target.value)} />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-bark-200">
+                <SiNoField label="Versato" value={form.assegno_versato}
+                  onChange={v => set('assegno_versato', v)} />
+                <div>
+                  <label className="label text-xs">Data versamento</label>
+                  <input type="date" className="input-field"
+                    value={form.assegno_data_versamento} onChange={e => set('assegno_data_versamento', e.target.value)} />
+                </div>
+                <SiNoField label="Accreditato" value={form.assegno_accreditato}
+                  onChange={v => set('assegno_accreditato', v)} />
+                <div>
+                  <label className="label text-xs">Data accredito</label>
+                  <input type="date" className="input-field"
+                    value={form.assegno_data_accredito} onChange={e => set('assegno_data_accredito', e.target.value)} />
+                </div>
+              </div>
+              <p className="text-xs text-bark-500">
+                L'ordine può essere segnato "Saldata" solo quando l'assegno risulta accreditato
+                (potrebbe essere rifiutato dalla banca).
+              </p>
+            </div>
+          )}
 
           <div>
             <label className="label text-xs">Giorni passati dalla consegna</label>
@@ -1230,14 +1361,16 @@ function OrdineForm({ editingOrdine, clientiList, agentiList, gadgetList, bottig
 
 // ─── Campo Sì/No (toggle a due bottoni) ────────────────────────────────────
 
-function SiNoField({ label, value, onChange }) {
+function SiNoField({ label, value, onChange, disabled }) {
   return (
     <div>
       <label className="label text-xs">{label}</label>
-      <div className="flex gap-1 bg-bark-100 rounded-lg p-1 w-fit">
+      <div className={`flex gap-1 bg-bark-100 rounded-lg p-1 w-fit ${disabled ? 'opacity-50' : ''}`}>
         {[['Sì', true], ['No', false]].map(([l, v]) => (
-          <button key={l} type="button" onClick={() => onChange(v)}
+          <button key={l} type="button" disabled={disabled} onClick={() => onChange(v)}
             className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+              disabled ? 'cursor-not-allowed' : ''
+            } ${
               value === v ? 'bg-white text-bark-900 shadow-sm' : 'text-bark-500 hover:text-bark-700'
             }`}>
             {l}
@@ -1558,6 +1691,12 @@ function OrdineDettaglioModal({ ordine, onClose }) {
               </tbody>
             </table>
           </div>
+          {ordine.cassa_legno_1_5l && (
+            <p className="text-xs text-bark-500 mt-3 flex items-center gap-1">
+              <PackageCheck className="w-3.5 h-3.5" />
+              Bottiglie da 1.5L spedite in Cassa Legno 1.5L (invece del cartone da 3)
+            </p>
+          )}
         </SezioneCard>
 
         {!!(ordine.righe_gadget?.length) && (
@@ -1587,6 +1726,28 @@ function OrdineDettaglioModal({ ordine, onClose }) {
             <CampoRO label="Saldata" value={ordine.fattura_pagata ? 'Sì' : 'No'} />
             <CampoRO label="Provvigione pagata" value={ordine.provvigione_pagata ? 'Sì' : 'No'} />
           </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-4">
+            <CampoRO label="Data pagamento provvigione"
+              value={ordine.data_pagamento_provvigione ? fmtDateShort(ordine.data_pagamento_provvigione) : null} />
+            <CampoRO label="Saldo con assegno" value={ordine.saldo_con_assegno ? 'Sì' : 'No'} />
+          </div>
+
+          {ordine.saldo_con_assegno && (
+            <div className="border border-bark-200 rounded-lg p-3 bg-bark-50/60 mb-4">
+              <p className="text-xs font-semibold text-bark-600 uppercase tracking-wide mb-3">Assegno</p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <CampoRO label="In possesso" value={ordine.assegno_in_possesso ? 'Sì' : 'No'} />
+                <CampoRO label="Data assegno" value={ordine.assegno_data ? fmtDateShort(ordine.assegno_data) : null} />
+                <CampoRO label="Importo assegno" value={ordine.assegno_importo != null ? fmtCurrency(ordine.assegno_importo) : null} />
+                <span />
+                <CampoRO label="Versato" value={ordine.assegno_versato ? 'Sì' : 'No'} />
+                <CampoRO label="Data versamento" value={ordine.assegno_data_versamento ? fmtDateShort(ordine.assegno_data_versamento) : null} />
+                <CampoRO label="Accreditato" value={ordine.assegno_accreditato ? 'Sì' : 'No'} />
+                <CampoRO label="Data accredito" value={ordine.assegno_data_accredito ? fmtDateShort(ordine.assegno_data_accredito) : null} />
+              </div>
+            </div>
+          )}
+
           <CampoRO label="Giorni passati dalla consegna"
             value={
               !ordine.data_consegna

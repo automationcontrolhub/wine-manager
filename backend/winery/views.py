@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal
 from django.db import transaction
 from django.db.models import Sum
@@ -1253,6 +1254,37 @@ class ClienteViewSet(viewsets.ModelViewSet):
     serializer_class = ClienteSerializer
     pagination_class = None
 
+    @action(detail=True, methods=['get'], url_path='storico-prezzi')
+    def storico_prezzi(self, request, pk=None):
+        """
+        Per il cliente, restituisce per ogni tipologia di vino gli ultimi 3 prezzi
+        praticati (righe non omaggio, ordini non annullati), più recente prima.
+        Usato in creazione ordine per mostrare lo storico prezzi per prodotto.
+        """
+        righe = (
+            RigaOrdineBottiglia.objects
+            .filter(
+                ordine__cliente_id=pk,
+                ordine__stato=Ordine.Stato.CONFERMATO,
+                omaggio=False,
+            )
+            .exclude(ordine_id=request.query_params.get('escludi_ordine'))
+            .select_related('ordine')
+            .order_by('tipologia_vino_id', '-ordine__data', '-ordine__numero')
+            .values('tipologia_vino_id', 'prezzo_unitario', 'ordine__data', 'ordine__numero')
+        )
+        storico = {}
+        for r in righe:
+            tid = r['tipologia_vino_id']
+            voci = storico.setdefault(tid, [])
+            if len(voci) < 3:
+                voci.append({
+                    'prezzo_unitario': r['prezzo_unitario'],
+                    'data': r['ordine__data'],
+                    'numero_ordine': r['ordine__numero'],
+                })
+        return Response(storico)
+
 
 class AgenteViewSet(viewsets.ModelViewSet):
     queryset = Agente.objects.all()
@@ -1276,6 +1308,7 @@ def bottiglie_disponibili(request):
             'tipologia_vino__silos__nome',
             'tipologia_vino__tipo_bottiglia__nome',
             'tipologia_vino__silos__famiglia__nome',
+            'tipologia_vino__tipo_cartone__nome',
             'ha_etichetta',
             'ha_capsula',
         )
@@ -1290,6 +1323,7 @@ def bottiglie_disponibili(request):
             'tipologia_vino_id': l['tipologia_vino__id'],
             'tipologia_vino_nome': f"{l['tipologia_vino__silos__nome']} ({l['tipologia_vino__tipo_bottiglia__nome']})",
             'famiglia_nome': l['tipologia_vino__silos__famiglia__nome'],
+            'tipo_cartone_nome': l['tipologia_vino__tipo_cartone__nome'],
             'ha_etichetta': l['ha_etichetta'],
             'ha_capsula': l['ha_capsula'],
             'quantita_totale': l['quantita_totale'] or 0,
@@ -1463,6 +1497,194 @@ def _ripristina_gadget_da_ordine(tipo_gadget, quantita, ordine):
     )
 
 
+# ─── Scambio cartone spedizioni Canada/USA ─────────────────────────────────
+#
+# Le bottiglie vengono normalmente imballate nel cartone da 6, ma per le
+# spedizioni in Canada o USA si usa invece il cartone da 12 dedicato. Non
+# esiste un campo Paese strutturato per l'indirizzo di spedizione estero
+# dell'ordine (solo testo libero), quindi il paese viene riconosciuto dal
+# testo digitato in provincia/stato o città di spedizione.
+
+CARTONE_6_BOTT_NOME = '6 Bottiglie 0.75l'
+CARTONE_12_CANADA_USA_NOME = '12 Bottiglie 0.75l CANADA - USA'
+CARTONE_3_BOTT_1_5L_NOME = '3 Bottiglie 1.5l'
+CASSA_LEGNO_1_5L_NOME = 'Cassa Legno 1.5l'
+
+_RE_CANADA = re.compile(r'\bcanada\b', re.IGNORECASE)
+_RE_USA = re.compile(r"\b(usa|u\.s\.a\.?|stati\s+uniti|united\s+states)\b", re.IGNORECASE)
+
+
+def _spedizione_canada_o_usa(sped_provincia_testo, sped_citta_testo):
+    testo = f"{sped_provincia_testo} {sped_citta_testo}"
+    return bool(_RE_CANADA.search(testo) or _RE_USA.search(testo))
+
+
+def _bottiglie_con_cartone(ordine, nome_cartone):
+    """Somma le quantità delle righe la cui tipologia usa di norma il cartone indicato."""
+    tot = 0
+    for r in ordine.righe_bottiglie.select_related('tipologia_vino__tipo_cartone').all():
+        if r.tipologia_vino.tipo_cartone.nome == nome_cartone:
+            tot += r.quantita
+    return tot
+
+
+def _get_cartone_o_errore(nome):
+    try:
+        return TipoCartone.objects.get(nome=nome)
+    except TipoCartone.DoesNotExist:
+        raise ValueError(
+            f"Cartone '{nome}' non trovato in Magazzino → Cartoni: necessario per "
+            "uno scambio automatico cartoni."
+        )
+
+
+def _esegui_scambio_cartoni(ordine, nome_origine, nome_destinazione, tot_bottiglie, motivo):
+    """
+    Rimette in magazzino i cartoni 'nome_origine' non utilizzati per tot_bottiglie
+    e scala i cartoni 'nome_destinazione' necessari, secondo le rispettive capacità
+    (arrotondando sempre per eccesso). Usato in apertura/riscarico ordine.
+    """
+    origine = _get_cartone_o_errore(nome_origine)
+    destinazione = _get_cartone_o_errore(nome_destinazione)
+
+    qta_origine_da_restituire = -(-tot_bottiglie // origine.capacita_bottiglie)
+    qta_destinazione_necessaria = -(-tot_bottiglie // destinazione.capacita_bottiglie)
+
+    if destinazione.quantita < qta_destinazione_necessaria:
+        raise ValueError(
+            f"Cartoni '{nome_destinazione}' insufficienti: "
+            f"servono {qta_destinazione_necessaria}, disponibili {destinazione.quantita}"
+        )
+
+    origine.quantita += qta_origine_da_restituire
+    origine.save(update_fields=['quantita'])
+    destinazione.quantita -= qta_destinazione_necessaria
+    destinazione.save(update_fields=['quantita'])
+
+    MovimentoMagazzino.objects.create(
+        tipo=MovimentoMagazzino.TipoMovimento.ORDINE_RIPRISTINO,
+        categoria=MovimentoMagazzino.Categoria.CARTONE,
+        quantita=qta_origine_da_restituire,
+        descrizione=(
+            f"Ordine #{ordine.numero} ({motivo}): ripristino "
+            f"{qta_origine_da_restituire} cartoni '{nome_origine}' non utilizzati"
+        ),
+        riferimento_id=ordine.id,
+        riferimento_tipo='Ordine',
+    )
+    MovimentoMagazzino.objects.create(
+        tipo=MovimentoMagazzino.TipoMovimento.ORDINE_SCARICO,
+        categoria=MovimentoMagazzino.Categoria.CARTONE,
+        quantita=qta_destinazione_necessaria,
+        descrizione=(
+            f"Ordine #{ordine.numero} ({motivo}): scarico "
+            f"{qta_destinazione_necessaria} cartoni '{nome_destinazione}'"
+        ),
+        riferimento_id=ordine.id,
+        riferimento_tipo='Ordine',
+    )
+
+
+def _annulla_scambio_cartoni(ordine, nome_origine, nome_destinazione, tot_bottiglie, motivo):
+    """Inverso di _esegui_scambio_cartoni (annullamento/ricostruzione ordine)."""
+    origine = _get_cartone_o_errore(nome_origine)
+    destinazione = _get_cartone_o_errore(nome_destinazione)
+
+    qta_origine_da_ritirare = -(-tot_bottiglie // origine.capacita_bottiglie)
+    qta_destinazione_da_restituire = -(-tot_bottiglie // destinazione.capacita_bottiglie)
+
+    origine.quantita -= qta_origine_da_ritirare
+    origine.save(update_fields=['quantita'])
+    destinazione.quantita += qta_destinazione_da_restituire
+    destinazione.save(update_fields=['quantita'])
+
+    MovimentoMagazzino.objects.create(
+        tipo=MovimentoMagazzino.TipoMovimento.ORDINE_SCARICO,
+        categoria=MovimentoMagazzino.Categoria.CARTONE,
+        quantita=qta_origine_da_ritirare,
+        descrizione=(
+            f"Annullamento ordine #{ordine.numero}: annullato scambio ({motivo}), "
+            f"ritiro {qta_origine_da_ritirare} cartoni '{nome_origine}'"
+        ),
+        riferimento_id=ordine.id,
+        riferimento_tipo='Ordine',
+    )
+    MovimentoMagazzino.objects.create(
+        tipo=MovimentoMagazzino.TipoMovimento.ORDINE_RIPRISTINO,
+        categoria=MovimentoMagazzino.Categoria.CARTONE,
+        quantita=qta_destinazione_da_restituire,
+        descrizione=(
+            f"Annullamento ordine #{ordine.numero}: ripristino "
+            f"{qta_destinazione_da_restituire} cartoni '{nome_destinazione}'"
+        ),
+        riferimento_id=ordine.id,
+        riferimento_tipo='Ordine',
+    )
+
+
+def _applica_scambio_cartone_canada_usa(ordine):
+    """
+    Per gli ordini spediti in Canada/USA: rimette in magazzino i cartoni da 6
+    non utilizzati per questa spedizione e scala i cartoni da 12 dedicati
+    necessari, in base al totale di bottiglie spedite.
+    """
+    if not _spedizione_canada_o_usa(ordine.sped_provincia_testo, ordine.sped_citta_testo):
+        return
+    tot = _bottiglie_con_cartone(ordine, CARTONE_6_BOTT_NOME)
+    if tot <= 0:
+        return
+    _esegui_scambio_cartoni(ordine, CARTONE_6_BOTT_NOME, CARTONE_12_CANADA_USA_NOME, tot, 'spedizione Canada/USA')
+
+
+def _ripristina_scambio_cartone_canada_usa(ordine, sped_provincia_testo=None, sped_citta_testo=None):
+    """
+    Inverso di _applica_scambio_cartone_canada_usa (annullamento/ricostruzione ordine).
+    Gli indirizzi opzionali permettono di ripristinare in base allo stato PRECEDENTE
+    dell'ordine (usato in partial_update, dove i campi sull'oggetto sono già stati
+    aggiornati ai nuovi valori prima di richiamare questa funzione).
+    """
+    if sped_provincia_testo is None:
+        sped_provincia_testo = ordine.sped_provincia_testo
+    if sped_citta_testo is None:
+        sped_citta_testo = ordine.sped_citta_testo
+    if not _spedizione_canada_o_usa(sped_provincia_testo, sped_citta_testo):
+        return
+    tot = _bottiglie_con_cartone(ordine, CARTONE_6_BOTT_NOME)
+    if tot <= 0:
+        return
+    _annulla_scambio_cartoni(ordine, CARTONE_6_BOTT_NOME, CARTONE_12_CANADA_USA_NOME, tot, 'spedizione Canada/USA')
+
+
+def _applica_scambio_cassa_legno_1_5l(ordine):
+    """
+    Se l'utente ha scelto di sostituire il cartone da 3 (1.5L) con la Cassa
+    Legno 1.5L: rimette in magazzino i cartoni da 3 non utilizzati e scala le
+    casse legno necessarie, in base al totale di bottiglie da 1.5L spedite.
+    """
+    if not ordine.cassa_legno_1_5l:
+        return
+    tot = _bottiglie_con_cartone(ordine, CARTONE_3_BOTT_1_5L_NOME)
+    if tot <= 0:
+        return
+    _esegui_scambio_cartoni(ordine, CARTONE_3_BOTT_1_5L_NOME, CASSA_LEGNO_1_5L_NOME, tot, 'sostituzione Cassa Legno 1.5L')
+
+
+def _ripristina_scambio_cassa_legno_1_5l(ordine, cassa_legno_1_5l=None):
+    """
+    Inverso di _applica_scambio_cassa_legno_1_5l (annullamento/ricostruzione ordine).
+    Il flag opzionale permette di ripristinare in base allo stato PRECEDENTE
+    dell'ordine (vedi nota in _ripristina_scambio_cartone_canada_usa).
+    """
+    if cassa_legno_1_5l is None:
+        cassa_legno_1_5l = ordine.cassa_legno_1_5l
+    if not cassa_legno_1_5l:
+        return
+    tot = _bottiglie_con_cartone(ordine, CARTONE_3_BOTT_1_5L_NOME)
+    if tot <= 0:
+        return
+    _annulla_scambio_cartoni(ordine, CARTONE_3_BOTT_1_5L_NOME, CASSA_LEGNO_1_5L_NOME, tot, 'sostituzione Cassa Legno 1.5L')
+
+
 def _applica_scarico_ordine(ordine):
     """Per ogni riga dell'ordine, scala le quantità dal magazzino."""
     for r in ordine.righe_bottiglie.all():
@@ -1471,10 +1693,26 @@ def _applica_scarico_ordine(ordine):
         )
     for r in ordine.righe_gadget.select_related('tipo_gadget').all():
         _scala_gadget_per_ordine(r.tipo_gadget, r.quantita, ordine)
+    _applica_scambio_cartone_canada_usa(ordine)
+    _applica_scambio_cassa_legno_1_5l(ordine)
 
 
-def _applica_ripristino_ordine(ordine):
-    """Per ogni riga dell'ordine, rimette in magazzino."""
+def _applica_ripristino_ordine(ordine, stato_precedente=None):
+    """
+    Per ogni riga dell'ordine, rimette in magazzino.
+
+    'stato_precedente', se fornito, è un dict con i valori PRECEDENTI dei campi
+    che pilotano gli scambi cartone (sped_provincia_testo, sped_citta_testo,
+    cassa_legno_1_5l): necessario in partial_update, dove i campi sull'oggetto
+    ordine sono già stati aggiornati ai nuovi valori prima di ripristinare.
+    Senza questo parametro si usano i valori CORRENTI dell'ordine (corretto per
+    destroy/annulla/ripristina, dove nulla è stato modificato prima della chiamata).
+    """
+    sp = stato_precedente or {}
+    _ripristina_scambio_cartone_canada_usa(
+        ordine, sp.get('sped_provincia_testo'), sp.get('sped_citta_testo')
+    )
+    _ripristina_scambio_cassa_legno_1_5l(ordine, sp.get('cassa_legno_1_5l'))
     for r in ordine.righe_bottiglie.select_related('tipologia_vino').all():
         _ripristina_bottiglie_da_ordine(
             r.tipologia_vino, r.ha_etichetta, r.ha_capsula, r.quantita, ordine
@@ -1595,7 +1833,11 @@ class OrdineViewSet(viewsets.ModelViewSet):
                 'sped_provincia_testo', 'sped_citta_testo', 'sped_cap', 'sped_via', 'sped_civico',
                 'sped_referente', 'sped_telefono', 'chiusura_settimanale',
                 'metodo_pagamento', 'numero_fattura', 'data_fattura',
-                'data_pagamento', 'provvigione_pagata',
+                'data_pagamento', 'provvigione_pagata', 'data_pagamento_provvigione',
+                'saldo_con_assegno', 'assegno_in_possesso', 'assegno_data', 'assegno_importo',
+                'assegno_versato', 'assegno_data_versamento',
+                'assegno_accreditato', 'assegno_data_accredito',
+                'cassa_legno_1_5l',
             ]:
                 if campo in d:
                     ordine_kwargs[campo] = d[campo]
@@ -1651,6 +1893,16 @@ class OrdineViewSet(viewsets.ModelViewSet):
         ordine = self.get_object()
         data = request.data
         ricostruisci_righe = 'righe_bottiglie' in data or 'righe_gadget' in data
+        # Stato PRIMA delle modifiche: serve per ripristinare correttamente gli
+        # scambi cartone (Canada/USA, Cassa Legno) se l'indirizzo di spedizione
+        # o la scelta cassa legno cambiano nella stessa richiesta — altrimenti,
+        # una volta applicati i "campi semplici" più sotto, l'oggetto ordine
+        # rifletterebbe già i nuovi valori anche durante il ripristino.
+        stato_precedente_cartoni = {
+            'sped_provincia_testo': ordine.sped_provincia_testo,
+            'sped_citta_testo': ordine.sped_citta_testo,
+            'cassa_legno_1_5l': ordine.cassa_legno_1_5l,
+        }
 
         with transaction.atomic():
             # ---- Campi semplici ---------------------------------------
@@ -1677,7 +1929,11 @@ class OrdineViewSet(viewsets.ModelViewSet):
                           'sped_provincia_testo', 'sped_citta_testo', 'sped_cap', 'sped_via', 'sped_civico',
                           'sped_referente', 'sped_telefono', 'chiusura_settimanale',
                           'metodo_pagamento', 'numero_fattura', 'data_fattura',
-                          'data_pagamento', 'provvigione_pagata']:
+                          'data_pagamento', 'provvigione_pagata', 'data_pagamento_provvigione',
+                          'saldo_con_assegno', 'assegno_in_possesso', 'assegno_data', 'assegno_importo',
+                          'assegno_versato', 'assegno_data_versamento',
+                          'assegno_accreditato', 'assegno_data_accredito',
+                          'cassa_legno_1_5l']:
                 if campo in data:
                     setattr(ordine, campo, data[campo])
 
@@ -1731,7 +1987,7 @@ class OrdineViewSet(viewsets.ModelViewSet):
                     # disponibilità_effettiva = giacenza_attuale + scarico_originale - nuovo_scarico
                     # Per semplicità: ripristina vecchio, verifica e scala nuovo.
                     # Per evitare race, facciamo tutto in transazione.
-                    _applica_ripristino_ordine(ordine)
+                    _applica_ripristino_ordine(ordine, stato_precedente_cartoni)
 
                     # Elimina righe vecchie
                     ordine.righe_bottiglie.all().delete()
@@ -1761,7 +2017,11 @@ class OrdineViewSet(viewsets.ModelViewSet):
                             tipo_gadget_id=r['tipo_gadget_id'],
                             quantita=r['quantita'],
                         )
-                    _applica_scarico_ordine(ordine)
+                    try:
+                        _applica_scarico_ordine(ordine)
+                    except ValueError as e:
+                        from rest_framework.exceptions import ValidationError
+                        raise ValidationError({'errors': [str(e)]})
                 else:
                     # ANNULLATO: aggiorna solo i dati senza toccare il magazzino
                     ordine.righe_bottiglie.all().delete()

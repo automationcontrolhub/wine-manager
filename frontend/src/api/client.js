@@ -118,7 +118,13 @@ export const getBottiglieSenzaEtichetta = () =>
 
 // ─── Anagrafiche (clienti / agenti) ──────────────────────────────────────
 
-export const clienti = materiali('clienti');
+export const clienti = {
+  ...materiali('clienti'),
+  storicoPrezzi: (id, escludiOrdineId) =>
+    api.get(`/clienti/${id}/storico-prezzi/`, {
+      params: escludiOrdineId ? { escludi_ordine: escludiOrdineId } : {},
+    }).then(r => r.data),
+};
 export const agenti = materiali('agenti');
 
 // ─── Bottiglie disponibili per ordine ────────────────────────────────────

@@ -66,3 +66,6 @@ ssl/
 # Log
 *.log
 logs/
+
+# Backup locali del database (dati reali, non da versionare)
+backups/

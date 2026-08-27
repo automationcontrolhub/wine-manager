@@ -585,6 +585,27 @@ class Ordine(models.Model):
                                      help_text="Impostata automaticamente quando l'ordine viene segnato Consegnato")
     data_pagamento = models.DateField(null=True, blank=True)
     provvigione_pagata = models.BooleanField(default=False)
+    data_pagamento_provvigione = models.DateField(null=True, blank=True)
+
+    # ── SALDO CON ASSEGNO ───────────────────────────────────────────────
+    # Percorso separato dal semplice flag "Saldata": un assegno passa da
+    # "in possesso" → "versato" → "accreditato". Solo quando è accreditato
+    # (l'assegno potrebbe anche essere rifiutato dalla banca) l'ordine può
+    # essere segnato come Saldato — vedi enforcement in save().
+    saldo_con_assegno = models.BooleanField(default=False, verbose_name="Saldo con assegno")
+    assegno_in_possesso = models.BooleanField(default=False, verbose_name="Assegno in possesso")
+    assegno_data = models.DateField(null=True, blank=True, verbose_name="Data scritta sull'assegno")
+    assegno_importo = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True,
+                                          verbose_name="Importo assegno")
+    assegno_versato = models.BooleanField(default=False, verbose_name="Assegno versato")
+    assegno_data_versamento = models.DateField(null=True, blank=True)
+    assegno_accreditato = models.BooleanField(default=False, verbose_name="Assegno accreditato")
+    assegno_data_accredito = models.DateField(null=True, blank=True)
+
+    # Per le bottiglie da 1.5L normalmente imballate nel cartone da 3: l'utente
+    # può scegliere di spedirle invece nella Cassa Legno 1.5L (scambio cartoni
+    # in magazzino, vedi _applica_scambio_cassa_legno_1_5l in views.py).
+    cassa_legno_1_5l = models.BooleanField(default=False, verbose_name="Sostituire con Cassa Legno 1.5L")
 
     stato = models.CharField(max_length=20, choices=Stato.choices, default=Stato.CONFERMATO)
     data_annullamento = models.DateTimeField(null=True, blank=True)
@@ -599,6 +620,11 @@ class Ordine(models.Model):
         return f"Ordine #{self.numero} — {self.cliente}"
 
     def save(self, *args, **kwargs):
+        # Se il saldo è tramite assegno, "Saldata" può essere vera solo a
+        # incasso avvenuto: l'assegno potrebbe ancora essere rifiutato in banca.
+        if self.saldo_con_assegno and not self.assegno_accreditato:
+            self.fattura_pagata = False
+
         if not self.pk and not self.numero:
             anno = timezone.now().year % 100
             base = anno * 10000

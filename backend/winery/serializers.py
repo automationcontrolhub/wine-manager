@@ -430,6 +430,11 @@ class OrdineSerializer(serializers.ModelSerializer):
             'numero_fattura', 'data_fattura',
             'tracking_number', 'pacco_spedito', 'pacco_arrivato', 'fattura_pagata',
             'data_consegna', 'giorni_da_consegna', 'data_pagamento', 'provvigione_pagata',
+            'data_pagamento_provvigione',
+            'saldo_con_assegno', 'assegno_in_possesso', 'assegno_data', 'assegno_importo',
+            'assegno_versato', 'assegno_data_versamento',
+            'assegno_accreditato', 'assegno_data_accredito',
+            'cassa_legno_1_5l',
             'stato', 'stato_display', 'data_annullamento', 'note',
             'righe_bottiglie', 'righe_gadget',
             'imponibile_lordo', 'importo_sconto', 'imponibile_netto',
@@ -508,6 +513,20 @@ class OrdineCreateSerializer(serializers.Serializer):
     fattura_pagata = serializers.BooleanField(default=False)
     data_pagamento = serializers.DateField(required=False, allow_null=True)
     provvigione_pagata = serializers.BooleanField(default=False)
+    data_pagamento_provvigione = serializers.DateField(required=False, allow_null=True)
+
+    saldo_con_assegno = serializers.BooleanField(default=False)
+    assegno_in_possesso = serializers.BooleanField(default=False)
+    assegno_data = serializers.DateField(required=False, allow_null=True)
+    assegno_importo = serializers.DecimalField(max_digits=10, decimal_places=2,
+                                               required=False, allow_null=True)
+    assegno_versato = serializers.BooleanField(default=False)
+    assegno_data_versamento = serializers.DateField(required=False, allow_null=True)
+    assegno_accreditato = serializers.BooleanField(default=False)
+    assegno_data_accredito = serializers.DateField(required=False, allow_null=True)
+
+    cassa_legno_1_5l = serializers.BooleanField(default=False)
+
     note = serializers.CharField(required=False, allow_blank=True, default='')
 
     righe_bottiglie = RigaOrdineBottigliaInputSerializer(many=True)
