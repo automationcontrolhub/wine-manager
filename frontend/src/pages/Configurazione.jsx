@@ -496,15 +496,15 @@ function IndirizzoFields({ prefix, titolo, form, setForm, paesi, loadingGeo }) {
   };
   const onChangeRegione = (v) => {
     setRegioneSel(v);
-    setForm({ ...form, [kProvincia]: '', [kCitta]: '', [kCap]: '' });
+    setForm({ ...form, [kProvincia]: '', [kCitta]: '', [kCap]: '', [kCittaTesto]: '' });
   };
   const onChangeProvincia = (v) => {
-    setForm({ ...form, [kProvincia]: v, [kCitta]: '', [kCap]: '' });
+    setForm({ ...form, [kProvincia]: v, [kCitta]: '', [kCap]: '', [kCittaTesto]: '' });
   };
   const onChangeCitta = (v) => {
     const c = citta.find(x => x.id === Number(v));
     const caps = c?.cap_list || [];
-    setForm({ ...form, [kCitta]: v, [kCap]: caps.length === 1 ? caps[0] : '' });
+    setForm({ ...form, [kCitta]: v, [kCap]: caps.length === 1 ? caps[0] : '', [kCittaTesto]: '' });
   };
 
   return (
@@ -560,6 +560,13 @@ function IndirizzoFields({ prefix, titolo, form, setForm, paesi, loadingGeo }) {
                   <option key={c.id} value={c.id}>{c.nome}</option>
                 ))}
               </select>
+            </div>
+            <div>
+              <label className="label">Frazione / località (opzionale)</label>
+              <input type="text" className="input-field"
+                placeholder="es. Marina di Ragusa"
+                value={form[kCittaTesto] ?? ''}
+                onChange={e => setForm({ ...form, [kCittaTesto]: e.target.value })} />
             </div>
             <div>
               <label className="label">CAP</label>

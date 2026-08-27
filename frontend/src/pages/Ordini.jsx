@@ -1444,15 +1444,15 @@ function IndirizzoOrdineFields({ prefix, mercato, form, setForm }) {
 
   const onChangeRegione = (v) => {
     setRegioneSel(v);
-    setForm(f => ({ ...f, [kProvincia]: '', [kCitta]: '', [kCap]: '' }));
+    setForm(f => ({ ...f, [kProvincia]: '', [kCitta]: '', [kCap]: '', [kCittaTesto]: '' }));
   };
   const onChangeProvincia = (v) => {
-    setForm(f => ({ ...f, [kProvincia]: v, [kCitta]: '', [kCap]: '' }));
+    setForm(f => ({ ...f, [kProvincia]: v, [kCitta]: '', [kCap]: '', [kCittaTesto]: '' }));
   };
   const onChangeCitta = (v) => {
     const c = citta.find(x => x.id === Number(v));
     const caps = c?.cap_list || [];
-    setForm(f => ({ ...f, [kCitta]: v, [kCap]: caps.length === 1 ? caps[0] : '' }));
+    setForm(f => ({ ...f, [kCitta]: v, [kCap]: caps.length === 1 ? caps[0] : '', [kCittaTesto]: '' }));
   };
 
   return (
@@ -1486,6 +1486,12 @@ function IndirizzoOrdineFields({ prefix, mercato, form, setForm }) {
               <option value="">— Città —</option>
               {citta.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
             </select>
+          </div>
+          <div>
+            <label className="label text-xs">Frazione / località (opzionale)</label>
+            <input type="text" className="input-field" placeholder="es. Marina di Ragusa"
+              value={form[kCittaTesto] ?? ''}
+              onChange={e => setForm(f => ({ ...f, [kCittaTesto]: e.target.value }))} />
           </div>
           <div>
             <label className="label text-xs">CAP</label>
@@ -1550,7 +1556,11 @@ function formatIndirizzoOrdine(o, prefix) {
   const via = o[k('via')];
   const civico = o[k('civico')];
   const cap = o[k('cap')];
-  const cittaNome = o[k('citta_nome')] || o[k('citta_testo')];
+  // citta_testo, se presente insieme alla città strutturata, è la frazione/
+  // località: le mostriamo entrambe, es. "Ragusa frazione Marina di Ragusa".
+  const cittaBase = o[k('citta_nome')];
+  const frazione = o[k('citta_testo')];
+  const cittaNome = cittaBase && frazione ? `${cittaBase} frazione ${frazione}` : (cittaBase || frazione);
   const provSigla = o[k('provincia_sigla')] || o[k('provincia_nome')] || o[k('provincia_testo')];
   const parti = [];
   const viaCompleta = [via, civico].filter(Boolean).join(' ');

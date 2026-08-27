@@ -374,6 +374,21 @@ class Citta(models.Model):
         return self.nome
 
 
+def nome_citta_con_frazione(citta, citta_testo):
+    """
+    Componi il nome città per indirizzi (Cliente/Ordine), usato ovunque un
+    indirizzo va mostrato o stampato (dettaglio, PDF ordine, PDF DDT): se sono
+    presenti sia il comune strutturato che una frazione/località in testo
+    libero, li unisce come "Ragusa frazione Marina di Ragusa". Senza comune
+    (indirizzo estero) resta il solo testo libero.
+    """
+    if citta and citta_testo:
+        return f"{citta.nome} frazione {citta_testo}"
+    if citta:
+        return citta.nome
+    return citta_testo
+
+
 # ─── ANAGRAFICHE: Clienti e Agenti ────────────────────────────────────────
 
 class Cliente(models.Model):

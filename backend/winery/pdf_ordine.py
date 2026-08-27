@@ -22,6 +22,8 @@ from reportlab.lib.units import mm
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Spacer, Paragraph, Flowable
 from reportlab.lib.styles import getSampleStyleSheet
 
+from .models import nome_citta_con_frazione
+
 VERDE = colors.HexColor('#92D050')
 VERDE_SCURO = colors.HexColor('#548235')
 GRIGIO = colors.HexColor('#D9D9D9')
@@ -66,7 +68,7 @@ def _indirizzo_campi(ordine, prefix):
     citta = g('citta')
     return {
         'PROVINCIA': (provincia.sigla or provincia.nome) if provincia else g('provincia_testo'),
-        "CITTA'": citta.nome if citta else g('citta_testo'),
+        "CITTA'": nome_citta_con_frazione(citta, g('citta_testo')),
         'CAP': g('cap'),
         'VIA': g('via'),
         'NUMERO CIVICO': g('civico'),
@@ -326,7 +328,7 @@ def genera_pdf_ordine(ordine):
          V('SI' if tot['contributo_si'] else 'NO', bold=True, align='center'), '',
          V(_num(tot['contributo_importo']) if tot['contributo_si'] else '---')],
         ['TOTALE VALORE ORDINE', '', '', V(_num(tot['totale_valore_ordine']), bold=True)],
-        ['METODI DI PAGAMENTO', V(ordine.get_metodo_pagamento_display() or '—', align='center'), '', ''],
+        ['METODI DI PAGAMENTO', V(ordine.get_metodo_pagamento_display() or '---', align='center'), '', ''],
         ['SCONTO', V(_pct(ordine.sconto_percentuale), align='center'), 'SU TOTALE VALORE ORDINE',
          V(f"-{_num(tot['sconto_importo'])}")],
         ['VALORE FINALE ORDINE', '', '',
@@ -368,7 +370,7 @@ def genera_pdf_ordine(ordine):
         ['', V(_num(tot['valore_finale_ordine']), bold=True, align='center'),
          V(_num(tot['iva_importo']), bold=True, align='center'),
          V(_num(tot['totale_pagamento']), bold=True, align='center'),
-         V(ordine.get_metodo_pagamento_display() or '—', bold=True, align='center')],
+         V(ordine.get_metodo_pagamento_display() or '---',bold=True, align='center')],
     ]
     fin_widths = [45 * mm, 35 * mm, 35 * mm, 35 * mm, 30 * mm]
     fin_table = Table(fin_data, colWidths=fin_widths)

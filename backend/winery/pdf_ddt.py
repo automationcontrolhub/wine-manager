@@ -21,6 +21,7 @@ from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Spacer, Par
 from reportlab.lib.styles import getSampleStyleSheet
 
 from .pdf_ordine import V, _field_seq
+from .models import nome_citta_con_frazione
 
 NERO = colors.HexColor('#000000')
 GRIGIO = colors.HexColor('#D9D9D9')
@@ -68,7 +69,7 @@ def _indirizzo_destinazione(ordine):
     via = ' '.join(p for p in [ordine.sped_via, ordine.sped_civico] if p)
     if via:
         righe.append(via)
-    citta = ordine.sped_citta.nome if ordine.sped_citta else ordine.sped_citta_testo
+    citta = nome_citta_con_frazione(ordine.sped_citta, ordine.sped_citta_testo)
     cap_citta = ' '.join(p for p in [ordine.sped_cap, citta] if p)
     if cap_citta:
         righe.append(cap_citta)

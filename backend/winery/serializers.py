@@ -5,7 +5,7 @@ from .models import (
     TipoCapsula, TipoCestello, TipoGadget, FamigliaVino, Silos, TipologiaVino,
     LottoBottiglie, MovimentoMagazzino, OperazioneImbottigliamento,
     Cliente, Agente, Ordine, RigaOrdineBottiglia, RigaOrdineGadget,
-    Paese, Regione, Provincia, Citta,
+    Paese, Regione, Provincia, Citta, nome_citta_con_frazione,
 )
 
 
@@ -268,7 +268,7 @@ class ClienteSerializer(serializers.ModelSerializer):
         if via_completa:
             parti.append(via_completa)
 
-        nome_citta = citta.nome if citta else citta_testo
+        nome_citta = nome_citta_con_frazione(citta, citta_testo)
         if cap and nome_citta:
             parti.append(f"{cap} {nome_citta}")
         elif nome_citta:
