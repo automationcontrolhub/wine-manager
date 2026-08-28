@@ -531,6 +531,41 @@ function OrdineForm({ editingOrdine, clientiList, agentiList, gadgetList, bottig
     }
     return [emptyRigaBott()];
   });
+
+  // Il menu "Prodotto/Vino" mostra solo le tipologie con scorta disponibile
+  // (bottiglieDisponibili). In modifica, se il magazzino per quella tipologia
+  // è a zero (es. non ancora rifornito, o ordini importati da storico), la
+  // riga già presente nell'ordine non troverebbe corrispondenza nel menu e
+  // apparirebbe vuota: la aggiungiamo qui a parte, con disponibilità 0.
+  const opzioniBottiglie = useMemo(() => {
+    if (!editingOrdine?.righe_bottiglie?.length) return bottiglieDisponibili;
+    const presenti = new Set(bottiglieDisponibili.map(b => `${b.tipologia_vino_id}|${b.ha_etichetta}|${b.ha_capsula}`));
+    const extra = [];
+    const viste = new Set();
+    for (const r of editingOrdine.righe_bottiglie) {
+      const key = `${r.tipologia_vino}|${r.ha_etichetta}|${r.ha_capsula}`;
+      if (presenti.has(key) || viste.has(key)) continue;
+      viste.add(key);
+      // tipologia_vino_nome della riga include già "Famiglia — " in testa
+      // (stesso formato di Silos.__str__): lo togliamo per restare coerenti
+      // con la forma usata da bottiglie-disponibili (solo "Silos (Formato)").
+      const prefisso = `${r.famiglia_nome} — `;
+      const nomeSenzaFamiglia = r.tipologia_vino_nome?.startsWith(prefisso)
+        ? r.tipologia_vino_nome.slice(prefisso.length)
+        : r.tipologia_vino_nome;
+      extra.push({
+        tipologia_vino_id: r.tipologia_vino,
+        tipologia_vino_nome: nomeSenzaFamiglia,
+        famiglia_nome: r.famiglia_nome,
+        tipo_cartone_nome: r.tipo_cartone_nome,
+        ha_etichetta: r.ha_etichetta,
+        ha_capsula: r.ha_capsula,
+        quantita_totale: 0,
+      });
+    }
+    return extra.length ? [...bottiglieDisponibili, ...extra] : bottiglieDisponibili;
+  }, [bottiglieDisponibili, editingOrdine]);
+
   const [righeGad, setRigheGad] = useState(() => {
     if (editingOrdine?.righe_gadget?.length) {
       return editingOrdine.righe_gadget.map(r => ({
@@ -640,9 +675,9 @@ function OrdineForm({ editingOrdine, clientiList, agentiList, gadgetList, bottig
   // scegliere di sostituirlo con la Cassa Legno 1.5L in fase di spedizione.
   const haBottiglieCartone3_1_5L = useMemo(() => righeBott.some(r => {
     if (!r.tipologia_vino_id) return false;
-    const b = bottiglieDisponibili.find(x => x.tipologia_vino_id === Number(r.tipologia_vino_id));
+    const b = opzioniBottiglie.find(x => x.tipologia_vino_id === Number(r.tipologia_vino_id));
     return b?.tipo_cartone_nome === '3 Bottiglie 1.5l';
-  }), [righeBott, bottiglieDisponibili]);
+  }), [righeBott, opzioniBottiglie]);
 
   // Funzioni manipolazione righe bottiglie
   const updateRigaBott = (idx, patch) => {
@@ -691,7 +726,7 @@ function OrdineForm({ editingOrdine, clientiList, agentiList, gadgetList, bottig
   // (l'omaggio consuma la stessa giacenza fisica: non va distinto qui)
   const getDisponibile = (riga, idx) => {
     if (!riga.tipologia_vino_id) return null;
-    const found = bottiglieDisponibili.find(b =>
+    const found = opzioniBottiglie.find(b =>
       b.tipologia_vino_id === Number(riga.tipologia_vino_id) &&
       b.ha_etichetta === !!riga.ha_etichetta &&
       b.ha_capsula === !!riga.ha_capsula
@@ -1019,7 +1054,7 @@ function OrdineForm({ editingOrdine, clientiList, agentiList, gadgetList, bottig
                       value={selKey}
                       onChange={e => handleSelectBottiglia(idx, e.target.value)}>
                       <option value="">Seleziona...</option>
-                      {bottiglieDisponibili.map(b => {
+                      {opzioniBottiglie.map(b => {
                         const key = `${b.tipologia_vino_id}|${b.ha_etichetta}|${b.ha_capsula}`;
                         const tag = [
                           b.ha_etichetta ? 'etichettata' : 'NON etichettata',

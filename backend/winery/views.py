@@ -1785,6 +1785,10 @@ class OrdineViewSet(viewsets.ModelViewSet):
     ).all()
     serializer_class = OrdineSerializer
     filterset_fields = ['stato', 'cliente', 'agente', 'pacco_spedito', 'pacco_arrivato', 'fattura_pagata']
+    # Come tutti gli altri ViewSet dell'app: il frontend carica sempre l'elenco
+    # completo (ricerca/filtri lato client), la paginazione di default di DRF
+    # (50 per pagina) troncherebbe silenziosamente gli ordini più vecchi.
+    pagination_class = None
 
     # ---- Create -----------------------------------------------------------
 

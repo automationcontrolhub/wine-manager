@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import {
   Plus, Trash2, Settings, Package, Hexagon, Circle, Tag, ShieldCheck,
-  Grape, Edit3, Gift, Users, UserCog, Wine,
+  Grape, Edit3, Gift, Users, UserCog, Wine, Search,
 } from 'lucide-react';
 import Modal from '../components/Modal';
 import { useConfirm } from '../components/ConfirmDialog';
@@ -93,6 +93,7 @@ export default function Configurazione() {
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState({});
   const [editingId, setEditingId] = useState(null);
+  const [clienteSearch, setClienteSearch] = useState('');
 
   // Carica solo le sezioni che hanno un'api (cioè non 'vino')
   const sezioniDati = SEZIONI.filter(s => s.api);
@@ -228,7 +229,20 @@ export default function Configurazione() {
     </div>
   );
 
-  const items = data[activeTab] || [];
+  const itemsGrezzi = data[activeTab] || [];
+
+  // Ricerca clienti: un'unica barra che cerca su ragione sociale, agente,
+  // P.IVA, referente ordine, provincia e città di fatturazione.
+  const items = (activeTab === 'cliente' && clienteSearch.trim())
+    ? itemsGrezzi.filter(c => {
+        const q = clienteSearch.trim().toLowerCase();
+        const campi = [
+          c.ragione_sociale, c.agente_venditore, c.piva, c.referente_ordine,
+          c.fatt_provincia_nome, c.fatt_provincia_sigla, c.fatt_citta_nome, c.fatt_citta_testo,
+        ];
+        return campi.some(v => (v || '').toLowerCase().includes(q));
+      })
+    : itemsGrezzi;
 
   // Raggruppamento tab in 3 categorie
   const tabsMateriali = SEZIONI.filter(s => !s.isAnagrafica && !s.isVino);
@@ -298,17 +312,36 @@ export default function Configurazione() {
             </button>
           </div>
 
+          {activeTab === 'cliente' && (
+            <div className="relative w-full max-w-md mb-4">
+              <Search className="w-4 h-4 text-bark-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input type="text"
+                placeholder="Cerca per ragione sociale, agente, P.IVA, referente, provincia o città..."
+                className="input-field pl-9"
+                value={clienteSearch} onChange={e => setClienteSearch(e.target.value)} />
+            </div>
+          )}
+
           {items.length === 0 ? (
             <div className="text-center py-8">
-              {React.createElement(currentSection.icon, { className: 'w-12 h-12 text-bark-300 mx-auto mb-3' })}
-              <p className="text-bark-500">
-                {currentSection.isAnagrafica
-                  ? `Nessun ${labelSingolare(currentSection)} configurato.`
-                  : `Nessun tipo di ${currentSection.label.toLowerCase()} configurato.`}
-              </p>
-              <p className="text-bark-400 text-sm mt-1">
-                Clicca "{currentSection.isAnagrafica ? `Nuovo ${labelSingolare(currentSection)}` : 'Aggiungi'}" per crearne uno.
-              </p>
+              {activeTab === 'cliente' && clienteSearch.trim() ? (
+                <>
+                  <Search className="w-12 h-12 text-bark-300 mx-auto mb-3" />
+                  <p className="text-bark-500">Nessun cliente trovato per "{clienteSearch}".</p>
+                </>
+              ) : (
+                <>
+                  {React.createElement(currentSection.icon, { className: 'w-12 h-12 text-bark-300 mx-auto mb-3' })}
+                  <p className="text-bark-500">
+                    {currentSection.isAnagrafica
+                      ? `Nessun ${labelSingolare(currentSection)} configurato.`
+                      : `Nessun tipo di ${currentSection.label.toLowerCase()} configurato.`}
+                  </p>
+                  <p className="text-bark-400 text-sm mt-1">
+                    Clicca "{currentSection.isAnagrafica ? `Nuovo ${labelSingolare(currentSection)}` : 'Aggiungi'}" per crearne uno.
+                  </p>
+                </>
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto">
