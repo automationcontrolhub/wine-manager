@@ -37,6 +37,7 @@ export function TipologieVinoContent({ embedded = false }) {
     silos: '',
     tipo_cartone: '', tipo_tappo: '', tipo_bottiglia: '',
     tipo_etichetta: '', tipo_capsula: '', tipo_cestello: '',
+    is_vde: false,
   };
   const [form, setForm] = useState(emptyForm);
   const [famigliaForm, setFamigliaForm] = useState({ nome: '', is_spumante: false });
@@ -94,6 +95,7 @@ export function TipologieVinoContent({ embedded = false }) {
       tipo_etichetta: t.tipo_etichetta,
       tipo_capsula: t.tipo_capsula,
       tipo_cestello: t.tipo_cestello || '',
+      is_vde: t.is_vde || false,
     });
     setShowModal(true);
   };
@@ -109,6 +111,7 @@ export function TipologieVinoContent({ embedded = false }) {
         tipo_etichetta: Number(form.tipo_etichetta),
         tipo_capsula: Number(form.tipo_capsula),
         tipo_cestello: isSpumante ? Number(form.tipo_cestello) || null : null,
+        is_vde: form.is_vde,
       };
       if (editingId) {
         await tipologieVino.update(editingId, payload);
@@ -393,7 +396,10 @@ export function TipologieVinoContent({ embedded = false }) {
                     <tbody>
                       {items.map(t => (
                         <tr key={t.id} className="border-b border-bark-50 hover:bg-bark-50/50 transition-colors">
-                          <td className="table-cell font-semibold text-bark-900">{t.tipo_bottiglia_nome}</td>
+                          <td className="table-cell font-semibold text-bark-900">
+                            {t.tipo_bottiglia_nome}
+                            {t.is_vde && <span className="badge-wine ml-2">VDE</span>}
+                          </td>
                           <td className="table-cell text-bark-600">{t.tipo_tappo_nome}</td>
                           <td className="table-cell text-bark-600">{t.tipo_etichetta_nome}</td>
                           <td className="table-cell text-bark-600">{t.tipo_capsula_nome}</td>
@@ -512,6 +518,15 @@ export function TipologieVinoContent({ embedded = false }) {
               </div>
             )}
           </div>
+
+          <hr className="border-bark-100" />
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" checked={form.is_vde}
+              onChange={e => setForm({...form, is_vde: e.target.checked})} />
+            <span className="text-sm text-bark-700">
+              Variante VDE (tappo anonimo, capsula/etichetta/cartone generici — per bottiglie destinate ad altre cantine)
+            </span>
+          </label>
 
           <div className="flex justify-end gap-3 pt-4 border-t border-bark-100">
             <button type="button" onClick={() => setShowModal(false)} className="btn-secondary">Annulla</button>

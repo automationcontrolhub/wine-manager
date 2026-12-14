@@ -170,16 +170,22 @@ class TipologiaVino(models.Model):
         null=True, blank=True,
         help_text="Solo per spumante"
     )
+    is_vde = models.BooleanField(
+        default=False,
+        help_text="Variante con materiali anonimi (tappo/capsula/etichetta/cartone VDE), "
+                   "per bottiglie destinate ad essere etichettate da altre cantine"
+    )
 
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         verbose_name_plural = "Tipologie vino"
         ordering = ['silos__famiglia__nome', 'silos__nome', 'tipo_bottiglia__nome']
-        unique_together = ['silos', 'tipo_bottiglia']
+        unique_together = ['silos', 'tipo_bottiglia', 'is_vde']
 
     def __str__(self):
-        return f"{self.silos} ({self.tipo_bottiglia.nome})"
+        suffisso = " - VDE" if self.is_vde else ""
+        return f"{self.silos} ({self.tipo_bottiglia.nome}){suffisso}"
 
 
 # ─── LOTTI BOTTIGLIE ──────────────────────────────────────────────────────

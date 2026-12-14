@@ -77,7 +77,7 @@ services:
 
   # ── Nginx — Reverse Proxy (unico punto d'accesso pubblico) ───────────────
   nginx:
-    image: nginx:1.27-alpine
+    image: nginx:1.30-alpine
     restart: unless-stopped
     ports:
       - "8090:80"

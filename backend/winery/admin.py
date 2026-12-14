@@ -45,8 +45,8 @@ class SilosAdmin(admin.ModelAdmin):
 
 @admin.register(TipologiaVino)
 class TipologiaVinoAdmin(admin.ModelAdmin):
-    list_display = ['silos', 'tipo_bottiglia']
-    list_filter = ['silos__famiglia']
+    list_display = ['silos', 'tipo_bottiglia', 'is_vde']
+    list_filter = ['silos__famiglia', 'is_vde']
 
 @admin.register(LottoBottiglie)
 class LottoBottiglieAdmin(admin.ModelAdmin):
